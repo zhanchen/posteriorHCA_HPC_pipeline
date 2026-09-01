@@ -1,0 +1,14 @@
+.Rhistory
+.RData
+.Rproj.user
+*.Rproj
+.DS_Store
+_targets/
+tar_*/
+*.rds
+*.RDS
+*.log
+*.out
+*.err
+.env
+.env.*
