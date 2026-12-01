@@ -57,6 +57,18 @@ if (!exists("slurm_script_lines", mode = "function") ||
 .get_adj_abs <- normalizePath(.pipeline_cfg$helpers$get_adjusted_matrix, winslash = "/", mustWork = FALSE)
 .fit_age_abs <- normalizePath(.pipeline_cfg$helpers$fit_to_age_monotonic_changes, winslash = "/", mustWork = FALSE)
 .fit_sex_abs <- normalizePath(.pipeline_cfg$helpers$fit_to_sex_differ_at_decades, winslash = "/", mustWork = FALSE)
+.model_spec_abs <- normalizePath(
+  file.path(.pipeline_cfg$pipeline_root, "functions", "model_spec.R"),
+  winslash = "/", mustWork = FALSE
+)
+.adjust_expr_abs <- normalizePath(
+  file.path(.pipeline_cfg$pipeline_root, "functions", "adjust_expression.R"),
+  winslash = "/", mustWork = FALSE
+)
+.mcmc_profile <- .pipeline_cfg$raw$model$mcmc_profile %||% .pipeline_cfg$model$mcmc_profile %||% "pilot"
+.use_disp_prior <- isTRUE(.pipeline_cfg$raw$model$use_dispersion_prior %||% .pipeline_cfg$model$use_dispersion_prior %||% FALSE)
+.offset_convention <- .pipeline_cfg$raw$model$offset_convention %||% .pipeline_cfg$model$offset_convention %||% "legacy_reciprocal_multiplier"
+.coef_prior_scale <- .pipeline_cfg$raw$model$coefficient_prior_scale %||% .pipeline_cfg$model$coefficient_prior_scale %||% 1.4
 .slurm_lines <- slurm_script_lines(.pipeline_cfg)
 .use_crew <- isTRUE(.pipeline_cfg$use_crew %||% TRUE)
 .cue_mode <- .pipeline_cfg$tar_cue_mode %||% "never"
@@ -183,16 +195,14 @@ tar_script_expr <-
       #-----------------------#
       # Functions -----
       #-----------------------#
-      ### edit_covariates ------
       source(EDIT_COV_ABS)
-      ### remove_unwanted_effect ------
-      source(RM_UNWANTED_ABS)
-      ### get_adjusted_matrix ------
       source(GET_ADJ_ABS)
-      ### fit_to_age_monotonic_changes ------
+      source(MODEL_SPEC_ABS)
+      source(ADJUST_EXPR_ABS)
       source(FIT_AGE_ABS)
-      ### fit_to_sex_differ_at_decades ------
       source(FIT_SEX_ABS)
+      # Optional legacy helper (kept for reference; adjust_* uses brmDE)
+      if (file.exists(RM_UNWANTED_ABS)) source(RM_UNWANTED_ABS)
       
       #-----------------------#
       # Pipeline --------
@@ -329,7 +339,7 @@ tar_script_expr <-
               # Eliminate complete confounders
               tidybulk:::resolve_complete_confounders_of_non_interest(assay_groups, dataset_id, disease_groups) |>
               
-              # library size factor is the reciproque of the multiplier (correction factor)
+              # Offset: legacy reciprocal multiplier (configurable; see model_spec.R)
               mutate(offset = log(1 / multiplier)) |>
               
               # Set intercept
@@ -341,6 +351,21 @@ tar_script_expr <-
                 age_bin = fct_relevel(age_bin, "Senior_50"),
                 age_decade = fct_relevel(age_decade, "5")
               )
+            
+            if (identical(OFFSET_CONVENTION, "log_effective_library_size")) {
+              se <- add_library_offsets(se, convention = "log_effective_library_size")
+            }
+            
+            # Optional empirical dispersion prior (config model.use_dispersion_prior)
+            if (isTRUE(USE_DISP_PRIOR)) {
+              cli::cli_alert_info("Estimating dispersion prior via brmDE::estimate_dispersion_prior()")
+              se <- brmDE::estimate_dispersion_prior(
+                se,
+                formula_abundance = formula_dispersion_design,
+                offset_column = "offset",
+                abundance = "counts"
+              )
+            }
             
             # # Add dispersion
             # rowData(se)  =
@@ -364,8 +389,10 @@ tar_script_expr <-
             "tibble",
             "forcats",
             "readr",
-            'stringr',
-            'dplyr'
+            "stringr",
+            "dplyr",
+            "brmDE",
+            "cli"
           ),
           resources = tar_resources(crew = tar_resources_crew("elastic_big_mem")),
           memory = "persistent",
@@ -414,287 +441,32 @@ tar_script_expr <-
         # ),
         
         # estimates_chunk ------
-        # This target fits Bayesian models on chunks of the data. It processes each feature's data, handles missing values,
-        # defines the model specification with priors, and runs the Bayesian inference using the brm function.
+        # Per-gene ZINB fits via brmDE::estimate_gene() using the Phase 2A formulas.
         tar_target(
           estimates_chunk,
           {
-            warning(glue::glue("***** Gene:___{feature_df$.feature}___*****"))
-            
-            feature_df |> 
-              mutate(se = map(.feature, ~ pseudobulk_sample[.x, , drop = FALSE])) |> 
+            feature_df |>
+              mutate(se = map(.feature, ~ pseudobulk_sample[.x, , drop = FALSE])) |>
               mutate(brms_fit = map(se, ~ {
-                data =
-                  .x |>
-                  as_tibble() |>
-                  mutate(counts = counts |> as.integer()) |>
-                  droplevels()
-                
-                # Drop NA counts. Not sure why they are there. E.g.:
-                # $ .feature             <chr> "ENSG00000134419"
-                # $ .sample              <chr> "3bfa31867cc1c823e0cb2f1ff24df26b___1"
-                # $ counts               <int> NA
-                # $ gene_presence        <int> 25
-                # $ counts_scaled        <dbl> 38316.51
-                # $ sample_id            <chr> "3bfa31867cc1c823e0cb2f1ff24df26b"
-                # $ is_immune            <int> 1
-                # $ do_analyse           <lgl> TRUE
-                # $ donor_id             <chr> "one_Ten"
-                # $ title                <chr> "Individual Single-Cell RNA-seq PBMC Data from Schulte-Schrepping et al."
-                # $ dataset_id           <chr> "5e717147-0f75-4de1-8bd2-6fda01b8d75f"
-                # $ collection_id        <chr> "b9fc3d70-5a72-4479-a046-c2cc1ab19efc"
-                # $ age_days             <int> 10585
-                # $ sex                  <chr> "male"
-                # $ ethnicity_groups     <fct> European
-                # $ tissue_groups        <chr> "blood"
-                # $ assay_groups         <fct> 10x Genomics 3
-                # $ disease_groups       <fct> Normal
-                # $ age_bin <fct> Young Adulthood
-                # $ TMM                  <dbl> 2.538842
-                # $ multiplier           <dbl> 1.394764e-05
-                # $ offset               <dbl> -11.1802
-                # $ is_gene_shared       <lgl> TRUE
-                # $ .abundant            <lgl> TRUE
-                # $ dispersion           <dbl> 0.4960158
-                n_NAs = data |> filter(counts |> is.na()) |> nrow()
-                if (n_NAs > 0) {
-                  warning(glue("You have {n_NAs} NAs in counts. They have been filtered out"))
-                  data =
-                    data |>
-                    filter(!counts |> is.na()) |>
-                    droplevels()
+                n_na <- sum(is.na(SummarizedExperiment::assay(.x, "counts")))
+                if (n_na > 0) {
+                  warning(glue::glue("You have {n_na} NAs in counts for {rownames(.x)[1]}; estimate_gene will error if they remain"))
                 }
-                
-                # Manually revise data colnames to suit brms bug
-                colnames(data) = colnames(data) |> stringr::str_replace_all("_+", "_")
-                
-                # # Check if dispersion estimation has failed
-                # if(data |> pull(dispersion) |> unique() |> is.na()){
-                #   warning("The dispersion calculation has failed. 1 is given as default prior.")
-                #   data = data |> mutate(dispersion = 1)
-                # }
-                
-                ### Define the model formula -----
-                formula <- bf(
-                  # Formula for counts
-                  counts ~ 1 + offset(offset) + age_decade * sex + disease_groups_altered + ethnicity_groups + assay_groups_altered +
-                    (1 | dataset_id_altered) +
-                    (1 + age_decade * sex + ethnicity_groups |
-                       tissue_groups),
-                  
-                  # Formula for dispersion
-                  shape ~ 1 + disease_groups_altered + assay_groups_altered + ethnicity_groups + (1 |
-                                                                                                    tissue_groups)  # Model 'shape' as a function of scaled 'disp'
-                  
-                  # Using the externally, eBayes inferred overdispersion
-                  # shape ~ 1 + offset(log(1/dispersion))
-                )
-                
-                # prior Version 0
-                prior = c(
-                  prior(student_t(3, i, 1.5), class = Intercept),
-                  prior(student_t(3, 0, 1), class = Intercept, dpar = shape),
-                  prior(student_t(3, 0, 5), class = b),
-                  prior(student_t(3, 0, 2), class = b, dpar = shape)
-                  # prior(beta(0.5381488, 10.3577433), class = "zi", lb = 0, ub = 1) # addition zi from V2
-                ) |>
-                  substitute(env = list(i = mean(log1p(
-                    data$counts / exp(data$offset)
-                  )))) |>
-                  eval()
-                #
-                # chains = 2
-                # inits <- list(Intercept = mean(log1p(data$counts / exp(data$offset))))
-                # inits <- replicate(chains, inits, simplify = FALSE)
-                
-                # test:
-                # prior = prior(normal(-0.0002056948, 0.07690437))
-                
-                # HPC pipeline: param V1: learned from version 0
-                # prior = c(
-                #   prior(student_t(4.45496, 0.008599254, 1.143344), class = "b"),
-                #   prior(student_t(18.16242, 0.07952513, 0.9926044), class = "b", dpar = "shape"),
-                #   prior(normal(5.441626, 2.25460683), class = "Intercept"),
-                #   prior(normal(0.1459487, 0.8347875), class = "Intercept", dpar = "shape"),
-                #   prior(student_t(4.7655009	, 0.887529, 0.8684176), class = "sd", lb = 0),
-                #   prior(student_t(53.08894, 0.9080073, 0.2870678), class = "sd", dpar = "shape", lb = 0),
-                #   prior(beta(0.5541155, 9.337894), class = "zi")
-                # )
-                
-                # HPC pipeline: param V2: updated from v1 and set inits
-                # prior = c(
-                #   prior(student_t(6.153327, 0.06161134, 0.9263627), class = "b"),
-                #   prior(student_t(40.51669, 0.07603337, 0.8252114), class = "b", dpar = "shape"),
-                #   prior(normal(6.057503, 2.438534), class = "Intercept"),
-                #   prior(normal(0.4260793, 1.470536), class = "Intercept", dpar = "shape"),
-                #   prior(student_t(52.19541	, 0.5703259, 0.4147664), class = "sd", lb = 0),
-                #   prior(normal(0.8670409, 0.1779553), class = "sd", dpar = "shape", lb = 0),
-                #   prior(beta(0.5381488, 10.3577433), class = "zi", lb = 0, ub = 1)
-                # )
-                #
-                # chains = 2
-                #
-                # Kc <- 39
-                # Kc_shape <- 28
-                # M_1 <- 1; N_1 <- 105
-                # M_2 <- 19; N_2 <- 26
-                # M_3 <- 1; N_3 <- 26
-                #
-                # inits <- lapply(1:chains, function(i) {
-                #   list(
-                #     # Fixed effects for count part
-                #     b = 0.06161134 + 0.9263627 * rt(Kc, 6.153327),
-                #     Intercept = rnorm(1, 6.057503, 2.438534),
-                #
-                #     # Fixed effects for shape submodel
-                #     b_shape = 0.07603337 + 0.8252114 * rt(Kc_shape, 40.51669),
-                #     Intercept_shape = rnorm(1, 0.4260793, 1.470536),
-                #
-                #     # Zero-inflation probability
-                #     zi = rbeta(1, 0.5381488, 10.3577433),
-                #
-                #     # Group-level standard deviations and effects
-                #     sd_1 = abs(0.5703259 + 0.4147664 * rt(M_1, 52.19541)),      # count
-                #     z_1 = replicate(M_1, rnorm(N_1, mean = 0 , sd = 0.08547970), simplify = FALSE),
-                #
-                #     sd_2 = abs(0.5703259 + 0.4147664 * rt(M_2, 52.19541)),      # zi
-                #     z_2 = matrix(rnorm(M_2 * N_2, mean = 0 , sd = 0.08547970), nrow = M_2, ncol = N_2),
-                #     L_2 = diag(M_2),                                            # no correlation (identity)
-                #
-                #     sd_3 = abs(rnorm(M_3, 0.8670409, 0.1779553)),               # shape
-                #     z_3 = replicate(M_3, rnorm(N_3, mean = 0 , sd = 0.08547970), simplify = FALSE)
-                #   )
-                # })
-                
-                # HPC pipeline: param V3: cap df in v2 and dynamically set mu of intercept
-                # prior = c(
-                #   # prior(student_t(3, 0.06161134, 0.9263627), class = "b"),
-                #   # prior(student_t(3, 0.07603337, 0.8252114), class = "b", dpar = "shape"),
-                #   prior(normal(i, 2.438534), class = "Intercept"),
-                #   prior(normal(0.4260793, 1.470536), class = "Intercept", dpar = "shape"),
-                #   prior(normal(0, 5), class = b),
-                #   prior(normal(0, 2), class = b, dpar = shape),
-                #   # prior(student_t(3	, 0.5703259, 0.4147664), class = "sd", lb = 0),
-                #   # prior(normal(0.8670409, 0.1779553), class = "sd", dpar = "shape", lb = 0),
-                #   prior(beta(0.5381488, 10.3577433), class = "zi", lb = 0, ub = 1)
-                #   ) |>
-                #   substitute(env = list(i = mean(log1p(data$counts / exp(data$offset))))) |>
-                #   eval()
-                
-                chains = 2
-                
-                # dynamically extract param from stan data
-                # code used from brm
-                bterms <- brmsterms(
-                  formula = brms:::validate_formula(
-                    formula,
-                    data = data,
-                    family = zero_inflated_negbinomial(),
-                    autocor = NULL,
-                    sparse = NULL,
-                    cov_ranef = NULL
-                  )
-                )
-                bframe <- brms:::brmsframe(bterms, data)
-                sdata <- brms:::.standata(
-                  bframe,
-                  data = data,
-                  prior = prior,
-                  data2 = NULL,
-                  stanvars = NULL,
-                  threads = NULL
-                )
-                
-                Kc <- sdata$Kc
-                Kc_shape <- sdata$Kc_shape
-                M_1 <- sdata$M_1
-                N_1 <- sdata$N_1
-                M_2 <- sdata$M_2
-                N_2 <- sdata$N_2
-                M_3 <- sdata$M_3
-                N_3 <- sdata$N_3
-                
-                inits <- lapply(1:chains, function(i) {
-                  list(
-                    #### revert v0 prior
-                    # Fixed effects for count part
-                    b = rnorm(Kc, 0, 5),
-                    # dynamically set mu for intercept
-                    Intercept = rnorm(1, mean(log1p(
-                      data$counts / exp(data$offset)
-                    )), 1.5),
-                    
-                    # Fixed effects for shape submodel
-                    b_shape = rnorm(Kc_shape, 0, 2),
-                    Intercept_shape = rnorm(1, 0, 1)
-                    
-                    
-                    # # Fixed effects for count part
-                    # b = 0.06161134 + 0.9263627 * rt(Kc, 3),
-                    # # dynamically set mu for intercept
-                    # Intercept = rnorm(1, mean(log1p(data$counts / exp(data$offset))), 2.438534),
-                    #
-                    # # Fixed effects for shape submodel
-                    # b_shape = 0.07603337 + 0.8252114 * rt(Kc_shape, 3),
-                    # Intercept_shape = rnorm(1, 0.4260793, 1.470536)
-                    
-                    # Zero-inflation probability
-                    # zi = rbeta(1, 0.5381488, 10.3577433)
-                    #
-                    # # Group-level standard deviations and effects
-                    # sd_1 = abs(0.5703259 + 0.4147664 * rt(M_1, 3)),      # count
-                    # z_1 = replicate(M_1, rnorm(N_1, mean = 0 , sd = 0.08547970), simplify = FALSE),
-                    #
-                    # sd_2 = abs(0.5703259 + 0.4147664 * rt(M_2, 3)),      # zi
-                    # z_2 = matrix(rnorm(M_2 * N_2, mean = 0 , sd = 0.08547970), nrow = M_2, ncol = N_2),
-                    # L_2 = diag(M_2),                                            # no correlation (identity)
-                    #
-                    # sd_3 = abs(rnorm(M_3, 0.8670409, 0.1779553)),               # shape
-                    # z_3 = replicate(M_3, rnorm(N_3, mean = 0 , sd = 0.08547970), simplify = FALSE)
-                  )
-                })
-                
-                res <- brm(
-                  formula = formula,
-                  data = data,
-                  family = zero_inflated_negbinomial(),
-                  prior = prior,
-                  chains = chains,
-                  cores = pmin(as.numeric(parallelly::availableCores()), chains),
-                  threads = threading(
-                    threads = {
-                      tpc <- floor(as.numeric(parallelly::availableCores()) / chains)
-                      if (tpc <= 1L) NULL else tpc
-                    }
+                fit_gene_brmde(
+                  .x,
+                  prior_cfg = default_model_priors(
+                    coefficient_prior_scale = COEF_PRIOR_SCALE,
+                    use_brmde_defaults = TRUE
                   ),
-                  warmup = 400,
-                  refresh = 10,
-                  backend = "cmdstanr",
-                  #sparse = TRUE,
-                  #save_model = glue("{external_directory}~/temp.rds"),
-                  #algorithm = "pathfinder",
-                  # sample_prior = TRUE,
-                  init = inits,
-                  iter = 600  # Increase iterations for better convergence
+                  mcmc = mcmc_settings(MCMC_PROFILE),
+                  use_dispersion_prior = USE_DISP_PRIOR
                 )
-                
-                if (nrow(res$data) != nrow(data)) {
-                  warning(
-                    glue(
-                      "The number of rows in the data and the number of rows in the brms object are different. The data has been filtered out."
-                    )
-                  )
-                }
-                
-                return(res)
-                
-              })) |> 
-              
-              # Drop data because it is withn the brms object
+              })) |>
               select(-se)
           },
           pattern = map(feature_df),
           packages = c(
+            "brmDE",
             "brms",
             "glue",
             "stringr",
@@ -707,119 +479,54 @@ tar_script_expr <-
           cue = tar_cue(mode = "never")
         ),
         
-        # hypothesis_age_monotonic -----
-        # tar_target(
-        #   hypothesis_age_monotonic_and_adjust_tissue,
-        #   estimates_chunk |>
-        #     mutate(
-        #       hypothesis_age_monotonic = map(brms_fit, fit_to_age_monotonic_changes)
-        #     ) |>
-        #     select(-brms_fit),
-        #   pattern = map(estimates_chunk),
-        #   packages = c("brms", "glue", "dplyr", "purrr", "rstan", "tibble", "purrr"),
-        #   resources = tar_resources(crew = tar_resources_crew("elastic_mini"))
-        # ),
-        
-        # Age and Tissue ------
-        # hypothesis_age_monotonic AND Tissue_adjustment  
-        
+        # Age monotonic contrasts + tissue adjustment (fixed-effect tissue model)
         tar_target(
           hypothesis_age_monotonic_and_adjust_tissue,
           estimates_chunk |>
-            ## hypothesis_age_monotonic -----
             mutate(
               hypothesis_age_monotonic = map(brms_fit, fit_to_age_monotonic_changes)
-            ) %>% 
-          ## hypothesis testing ----
-          # This target summarises the fitted Bayesian models by performing hypothesis tests for ethnicity/tissue contrasts
-          # and extracting convergence diagnostics (Rhat) for the ethnicity parameters.
-          
-            mutate(summary_tissue = map(brms_fit, function(x) {
-              params = x$fit %>% summary() |> _[[1]] |> rownames()
-              params = params[grepl("^r_tissue_groups\\[.*?,Intercept\\]$", params)] %>% sub("^r_", "", .) %>% paste0("`", . , "`")
-              tissue_names <- sub("`tissue_groups\\[(.*),Intercept\\]`", "\\1", params)
-              
-              equations <- sapply(seq_along(params), function(i) {
-                this_tissue <- tissue_names[i]
-                this_param <- params[i]
-                other_params <- params[-i]
-                avg_expr <- paste0("(",
-                                   paste(other_params, collapse = " + "),
-                                   ")/",
-                                   length(other_params))
-                eq <- paste0(this_param, " - ", avg_expr, " = 0")
-                eq
+            ) |>
+            mutate(
+              summary_tissue = map(brms_fit, function(x) {
+                # Fixed-effect tissue contrasts (replaces legacy r_tissue leave-one-out)
+                hypothesis_tissue_fixed_effects(x, test_above_log2FC = 0)
               })
-              names(equations) <- tissue_names
-              
-              return(x |> hypothesis(
-                equations,
-                class = "r",
-                robust = TRUE,
-                alpha = 0.1
-              ))
-              
-            })) %>%
-            
+            ) |>
             mutate(
-              Rhat_tissue = map_dbl(
-                brms_fit,
-                ~ summary(.x)$random$tissue_groups |>
-                  as_tibble() |>
-                  pull(Rhat) |>
-                  max()
-              )
-            ) %>%
-            
-          ## Tissue effect_removed -----
-          # This target generates adjusted model estimates by removing unwanted effects from the fitted Bayesian models,
-          # thereby isolating the effects of interest. Here, nuisance covariates are set to NA and removed from the predictions.
-          # This target produces adjusted estimates from the Bayesian models, removing unwanted effects while retaining
-          # the tissue group random effect, thus preserving variability associated with tissue-specific factors.
-          
+              Rhat_tissue = map_dbl(brms_fit, function(x) {
+                # No tissue RE; report max Rhat over tissue-related fixed effects if present
+                sm <- tryCatch(summary(x), error = function(e) NULL)
+                if (is.null(sm) || is.null(sm$fixed)) return(NA_real_)
+                rn <- rownames(sm$fixed)
+                hit <- grepl("tissue_groups", rn)
+                if (!any(hit)) return(NA_real_)
+                max(sm$fixed[hit, "Rhat"], na.rm = TRUE)
+              })
+            ) |>
             mutate(
-              brms_fit_adjusted_tissue = map(
-                brms_fit,
-                ~ .x |> remove_unwanted_effect(
-                  newdata = .x$data |> mutate(
-                    offset = 0,
-                    sex = NA,
-                    age_decade = NA,
-                    disease_groups_altered = NA,
-                    ethnicity_groups = NA,
-                    assay_groups_altered = NA
-                  ),
-                  # offset(offset) + age_decade * sex + disease_groups_altered + ethnicity_groups + assay_groups_altered
-                  robust = TRUE,
-                  re_formula = ~ (1 | tissue_groups)
+              brms_fit_adjusted_tissue_estimate = map(brms_fit, function(x) {
+                df <- tryCatch(
+                  adjust_tissue(x, sample_ids = pseudobulk_sample_id, offset_reference = 0),
+                  error = function(e) NULL
                 )
-              )
-            ) |>
-            
-            mutate(
-              brms_fit_adjusted_tissue_estimate = map(brms_fit_adjusted_tissue, ~ {
-                df = .x |> as_tibble()
+                if (is.null(df)) return(NULL)
                 if (nrow(df) == length(pseudobulk_sample_id)) {
-                  return(df |>
-                           select(adjusted___Estimate) |> #, adjusted___Q2.5, adjusted___Q97.5) |>
-                           mutate(sample_id = pseudobulk_sample_id))
-                } else{
-                  return(NULL)
+                  df |>
+                    dplyr::select(adjusted___Estimate, dplyr::any_of("sample_id"))
+                } else {
+                  NULL
                 }
-                
               })
             ) |>
-            
             select(-brms_fit),
-          
           pattern = map(estimates_chunk),
           packages = c(
+            "brmDE",
             "brms",
             "glue",
             "dplyr",
             "purrr",
-            "rstan",
-            "magrittr",
+            "tibble",
             "stringr"
           ),
           resources = tar_resources(crew = tar_resources_crew("elastic_mini")),
@@ -829,76 +536,51 @@ tar_script_expr <-
         tar_target(
           hypothesis_sex_differ_at_decades,
           estimates_chunk |>
-            # hypothesis_sex_test -----
-          mutate(
-            hypothesis_sex_differ_at_decades = map(brms_fit, fit_to_sex_differ_at_decades)
-          ) %>%
-            
+            mutate(
+              hypothesis_sex_differ_at_decades = map(brms_fit, fit_to_sex_differ_at_decades)
+            ) |>
             select(-brms_fit),
-          
           pattern = map(estimates_chunk),
           packages = c(
             "brms",
             "glue",
             "dplyr",
             "purrr",
-            "rstan",
-            "magrittr",
+            "tibble",
             "stringr"
           ),
           resources = tar_resources(crew = tar_resources_crew("elastic_mini")),
           error = "null"
         ),
         
-        
-        # adjust_age  -----
+        # adjust_age -----
+        # NOTE: semantics changed under FE tissue model; see adjust_expression.R
         tar_target(
           adjust_age,
           estimates_chunk |>
-            
             mutate(
-              brms_fit_adjusted_age = map(
-                brms_fit,
-                ~ .x |> remove_unwanted_effect(
-                  newdata = .x$data |> mutate(
-                    offset = 0,
-                    sex = NA,
-                    tissue_groups = NA,
-                    disease_groups_altered = NA,
-                    ethnicity_groups = NA,
-                    assay_groups_altered = NA
-                  ),
-                  # offset(offset) + age_decade * sex + disease_groups_altered + ethnicity_groups + assay_groups_altered
-                  robust = TRUE,
-                  re_formula = NA
+              brms_fit_adjusted_age_estimate = map(brms_fit, function(x) {
+                df <- tryCatch(
+                  adjust_age_effect(x, sample_ids = pseudobulk_sample_id, offset_reference = 0),
+                  error = function(e) NULL
                 )
-              )
-            ) |>
-            
-            mutate(
-              brms_fit_adjusted_age_estimate = map(brms_fit_adjusted_age, ~ {
-                df = .x |> as_tibble()
+                if (is.null(df)) return(NULL)
                 if (nrow(df) == length(pseudobulk_sample_id)) {
-                  return(df |>
-                           select(adjusted___Estimate) |> #, adjusted___Q2.5, adjusted___Q97.5) |>
-                           mutate(sample_id = pseudobulk_sample_id))
-                } else{
-                  return(NULL)
+                  df |>
+                    dplyr::select(adjusted___Estimate, dplyr::any_of("sample_id"))
+                } else {
+                  NULL
                 }
-                
               })
             ) |>
-            
             select(-brms_fit),
-          
           pattern = map(estimates_chunk),
           packages = c(
+            "brmDE",
             "brms",
             "glue",
             "dplyr",
             "purrr",
-            "rstan",
-            "magrittr",
             "stringr"
           ),
           resources = tar_resources(crew = tar_resources_crew("elastic_mini")),
@@ -918,14 +600,20 @@ tar_script_expr <-
     GET_ADJ_ABS = .get_adj_abs,
     FIT_AGE_ABS = .fit_age_abs,
     FIT_SEX_ABS = .fit_sex_abs,
+    MODEL_SPEC_ABS = .model_spec_abs,
+    ADJUST_EXPR_ABS = .adjust_expr_abs,
     SLURM_LINES = .slurm_lines,
     USE_CREW = .use_crew,
     CUE_MODE = .cue_mode,
     CTRL_MINI = .ctrl_mini,
     CTRL_MULTI = .ctrl_multi,
     CTRL_BIG = .ctrl_big,
-    CTRL_30 = .ctrl_30
-  )) # cur_ct is the cell type; paths/controllers injected from config
+    CTRL_30 = .ctrl_30,
+    MCMC_PROFILE = .mcmc_profile,
+    USE_DISP_PRIOR = .use_disp_prior,
+    OFFSET_CONVENTION = .offset_convention,
+    COEF_PRIOR_SCALE = .coef_prior_scale
+  )) # cur_ct is the cell type; paths/controllers/model settings injected from config
 
 eval(tar_script_expr)
 cli::cli_alert_success("Write tar_script successfully!")

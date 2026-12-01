@@ -1,31 +1,39 @@
-# Phoenix (University of Adelaide) — posteriorHCA gene-expression pipeline
-# Phase 1 portable configuration. Does not modify V1 production stores.
+# Phoenix (University of Adelaide) — Phase 2A brmDE campaign
+# Review-only phase: do not launch production fits until group approval.
 
 site: phoenix
 pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
 
 input:
-  # Merged HCA 2024+2025 pseudobulk (v1 write; ~13.74 GB)
-  h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se.h5ad
+  # Intended v2 merged HCA 2024–2025 pseudobulk (final QC owned by separate agent)
+  h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
 
 output:
-  # New versioned root — independent from historical NEW_CELL_TYPE / Nectar V1 stores
-  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2
-  version_prefix: V2
+  # New campaign directory — independent from Phase 1 V2 scaffolding and historical V1
+  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A
+  version_prefix: V2A
 
 manifest: config/cell_type_manifest.csv
 
+model:
+  # Approved abundance/dispersion formulas live in functions/model_spec.R
+  mcmc_profile: pilot          # pilot | production | legacy_like
+  use_dispersion_prior: false  # PROPOSED optional; enable after review
+  offset_convention: legacy_reciprocal_multiplier
+  # alternate (requires approval): log_effective_library_size
+  coefficient_prior_scale: 1.4 # PROPOSED (~2 log2FC); brmDE default is 0.7
+  family: zero_inflated_negbinomial
+
 slurm:
   account: saigencir003
-  # partition: leave unset to use Phoenix default
   partition: null
   extra_script_lines: []
 
 targets:
   use_crew: true
   store_name: _targets
-  # Per-cell-type stores under output.root are empty for V2, so cue=never
-  # cannot reuse V1 fits. Do not point output.root at the old V1 tree.
+  # Intentional: resume interrupted expensive runs within THIS campaign store.
+  # Input/model changes require a NEW campaign directory (e.g. V2B), not cue=thorough.
   cue_mode: never
 
 watchdog:
@@ -33,7 +41,6 @@ watchdog:
   poll_seconds: 600
   max_restarts: 3
 
-# Preserve existing controller names / resource profiles
 controllers:
   elastic_mini:
     workers: 500
@@ -73,14 +80,15 @@ controllers:
     time_minutes: [240, 240, 240, 240, 1440, 1440]
 
 r_env:
-  # Activate with bash login shell: bash -lc 'use_R_env && Rscript ...'
-  activate: use_R_env
+  # Phase 2A requires R >= 4.6 for current brmDE source (0.1.3).
+  # Existing use_R_env is R 4.5.3 — see docs/environment/phoenix.md.
+  activate: "<PENDING_R46_ACTIVATION>"
   cmdstan_path: /hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
   notes: >
-    Do not use module load R on Phoenix for this pipeline.
-    Compute workers must not require external internet.
+    Do not use module load R. Prefer a dedicated R>=4.6 env or container.
+    Compute workers must inherit the same library paths offline.
 
 notes:
-  - V2 output root is intentionally separate from historical NEW_CELL_TYPE / Nectar/V1.
-  - Login/workflow nodes must not run SHA256 or full-matrix realisation of the 13.7 GB H5AD.
-  - Watchdog still counts user-wide crew-worker jobs (see reports/phase_01_audit.md).
+  - Campaign V2A is isolated from NEW_CELL_TYPE, Nectar/V1, and NEW_CELL_TYPE_V2.
+  - Final v2 H5AD checksum/coverage validation is deferred to runtime testing phase.
+  - Statistical model, priors and MCMC profiles require human review before any fit.

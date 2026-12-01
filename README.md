@@ -1,103 +1,101 @@
-# posteriorHCA HPC pipeline (Phase 1 portable baseline)
+# posteriorHCA HPC pipeline (Phase 2A — brmDE integration)
 
-Targets-based gene-expression modelling for posteriorHCA, configured to run
-from YAML on Phoenix (Adelaide) and, once placeholders are filled, Setonix
-(Pawsey). Gadi/PBS is out of scope for Phase 1.
+Targets-based gene-expression modelling for posteriorHCA. Phase 2A integrates
+[`brmDE`](https://github.com/stemangiola/brmDE) (`492fc89`), implements the
+agreed tissue fixed-effects ZINB specification, and prepares Phoenix/Pawsey
+environment documentation. **No production Bayesian fitting in this phase —
+await internal human review** (`reports/phase_02a_brmde_integration.md`).
+
+Phase 1 baseline: commit `2c9a998`.
 
 ## Layout
 
 ```text
 TAR_SCRIPTS/
-├── batch_run.R                 # CLI driver (single or multi cell type)
-├── dynamic_tar_script.R        # writes per–cell-type _targets.R + graph
+├── batch_run.R                 # CLI driver (non-zero exit on cell-type failure)
+├── dynamic_tar_script.R        # per–cell-type _targets.R + graph (brmDE fits)
 ├── config/
-│   ├── phoenix.yml             # Phoenix paths + Slurm/crew settings
+│   ├── phoenix.yml             # v2 H5AD + NEW_CELL_TYPE_V2A campaign
 │   ├── pawsey.yml              # Setonix template (placeholders)
-│   └── cell_type_manifest.csv  # published / historical / eligible types
-├── functions/                  # covariates, fit helpers, watchdog, config
-├── scripts/
-│   ├── audit_input_h5ad.R      # H5AD metadata audit (+ optional checksum)
-│   ├── audit_input_h5ad.slurm  # compute-node wrapper for SHA256
-│   ├── build_cell_type_manifest.R
-│   └── check_environment.R
+│   └── cell_type_manifest.csv  # 34 published types retained
+├── functions/
+│   ├── model_spec.R            # formulas, priors, MCMC, offset, fit_gene_brmde()
+│   ├── adjust_expression.R     # brmDE::adjust_gene wrappers
+│   ├── design_diagnostics.R    # design-matrix / coverage helpers
+│   ├── fit_to_age_monotonic_changes.R
+│   ├── fit_to_sex_differ_at_decades.R
+│   └── …                       # covariates, watchdog, config loaders
+├── docs/
+│   ├── input_contract.md
+│   └── environment/            # requirements, phoenix, pawsey, package_versions
 └── reports/
     ├── phase_01_audit.md
-    ├── catalog_snapshots/      # dated Nectar catalogs
-    └── audit_scratch/          # H5AD audit outputs
+    └── phase_02a_brmde_integration.md
 ```
 
-## Quick start (Phoenix)
+## Quick start (Phoenix) — review / preflight only until approved
 
 ```bash
 cd /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
 
-# Prefer a login shell so use_R_env is available
+# Environment check (R >= 4.6 required for brmDE 0.1.3 — see docs/environment/)
 bash -lc 'use_R_env && Rscript scripts/check_environment.R --config config/phoenix.yml'
 
-# Preflight (no sampling): resolve paths, write targets script, inspect names
+# Preflight: write targets script, inspect names (no sampling)
 bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma --preflight'
 
-# Single cell type (production sampling + crew watchdog)
-bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma'
-
-# All include_in_v2=TRUE rows from the manifest
-bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --from-manifest'
+# After group approval + R>=4.6 env — single cell type
+bash -lc '<R46_ACTIVATE> && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma'
 ```
 
 Cell-type names may be raw labels (`cd4 th1/th17 em`) or storage forms
-(`cd4.th1.th17.em`). Ambiguous `make.names()` collisions are rejected.
+(`cd4.th1.th17.em`).
 
-## Configuration
+## Model (approved formula; priors/MCMC proposed)
+
+Abundance (one-sided; brmDE appends `offset(offset)`):
+
+```r
+~ 1 + assay_groups_altered + (1 | dataset_id_altered) + tissue_groups +
+  age_decade:tissue_groups + sex:tissue_groups +
+  age_decade:sex:tissue_groups + ethnicity_groups:tissue_groups
+```
+
+Dispersion: `shape ~ 1`. Family: ZINB. Explicit settings live in
+`functions/model_spec.R` and `config/phoenix.yml` (`mcmc_profile`,
+`use_dispersion_prior`, `offset_convention`, `coefficient_prior_scale`).
+
+## Campaign isolation
+
+| Item | Value |
+|------|-------|
+| Input | `…/hca2024_2025_pseudobulk_se_v2.h5ad` |
+| Output | `…/NEW_CELL_TYPE_V2A/V2A_<ct>/_targets` |
+| Cue | `tar_cue(mode = "never")` within a campaign |
+| Rule | Input or model changes → **new** campaign directory; never overwrite V1 |
+
+## Configuration highlights
 
 | Key | Purpose |
 |-----|---------|
-| `input.h5ad` | Merged HCA 2024–2025 pseudobulk |
-| `output.root` | **Must** be a new V2 root (default `.../NEW_CELL_TYPE_V2`) |
-| `output.version_prefix` | Directory prefix (`V2`) |
-| `slurm.account` / `partition` | Injected into crew `#SBATCH` lines |
-| `controllers.*` | Preserves `elastic_mini`, `elastic_multi_cores`, `elastic_big_mem`, `elastic_big_30_cores` |
-| `targets.cue_mode` | Default `never`; isolation from V1 is via **new stores**, not cue alone |
-| `manifest` | Cell-type campaign table |
+| `input.h5ad` | Merged HCA 2024–2025 v2 pseudobulk |
+| `output.root` / `version_prefix` | `NEW_CELL_TYPE_V2A` / `V2A` |
+| `model.mcmc_profile` | `pilot` \| `production` \| `legacy_like` |
+| `model.use_dispersion_prior` | Optional edgeR→shape prior (default `false`) |
+| `model.coefficient_prior_scale` | Proposed `1.4` (~2 log2FC) |
+| `targets.cue_mode` | `never` |
+| `manifest` | All 34 published types |
 
-Pawsey: copy `config/pawsey.yml`, replace every `<PLACEHOLDER_*>`, then validate
-on a Setonix workflow node. Do not invent account or filesystem paths.
+See `docs/input_contract.md` and `docs/environment/`.
 
-## Outputs
+## Environment
 
-Each cell type writes:
+- **Blocker:** brmDE 0.1.3 requires **R ≥ 4.6**; current `use_R_env` is R 4.5.3.
+- Docs: `docs/environment/requirements.md`, `phoenix.md`, `pawsey.md`, `package_versions.csv`.
+- Login-node `crew`/`nanonext` GLIBC issues remain; prefer compute/workflow master.
+- Do **not** `module load R` on Phoenix; do not modify shared production libraries in this phase.
 
-`{output.root}/{version_prefix}_{make.names(cell_type)}/_targets/`
+## Review report
 
-Example: `.../NEW_CELL_TYPE_V2/V2_plasma/_targets/`.
-
-This is intentionally separate from historical `NEW_CELL_TYPE` / `Nectar/V1`
-production stores. The driver refuses to use a bare `NEW_CELL_TYPE` root.
-
-## Input audit
-
-Metadata-only (login/workflow-safe):
-
-```bash
-bash -lc 'use_R_env && Rscript scripts/audit_input_h5ad.R --config config/phoenix.yml'
-```
-
-SHA256 + DelayedArray matrix probe (compute allocation):
-
-```bash
-sbatch scripts/audit_input_h5ad.slurm
-```
-
-## Environment notes
-
-- Phoenix: activate with `use_R_env` (do **not** `module load R`).
-- Compute workers must not require internet.
-- Login node `crew` / `nanonext` may fail with GLIBC mismatches; run production
-  `tar_make` from an approved compute/workflow session.
-- Watchdog (`functions/watchdog_tar_make.R`) still detects user-wide
-  `crew-worker` Slurm jobs — see `reports/phase_01_audit.md` for concurrency caveats.
-
-## Phase 2 (not implemented here)
-
-`brmDE` (`estimate_gene`, `hypothesis_gene`, `adjust_gene`,
-`estimate_dispersion_prior`) is inventoried only. Statistical model,
-formulas, priors, and output structures are unchanged in Phase 1.
+Internal review deliverable: [`reports/phase_02a_brmde_integration.md`](reports/phase_02a_brmde_integration.md).
+Runtime validation starts only after checklist approval.

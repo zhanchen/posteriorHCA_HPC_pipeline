@@ -75,7 +75,7 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
     pipeline_root = pipeline_root,
     input_h5ad = raw$input$h5ad %||% raw$input_h5ad,
     output_root = raw$output$root %||% raw$output_root,
-    version_prefix = raw$output$version_prefix %||% "V2",
+    version_prefix = raw$output$version_prefix %||% "V2A",
     store_name = raw$targets$store_name %||% "_targets",
     tar_cue_mode = raw$targets$cue_mode %||% "never",
     use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
@@ -87,6 +87,12 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
       idle_minutes = 120,
       poll_seconds = 600,
       max_restarts = 3
+    ),
+    model = list(
+      mcmc_profile = raw$model$mcmc_profile %||% "pilot",
+      use_dispersion_prior = isTRUE(raw$model$use_dispersion_prior %||% FALSE),
+      offset_convention = raw$model$offset_convention %||% "legacy_reciprocal_multiplier",
+      coefficient_prior_scale = raw$model$coefficient_prior_scale %||% 1.4
     ),
     manifest_path = {
       mp <- raw$manifest %||% file.path(pipeline_root, "config", "cell_type_manifest.csv")
@@ -101,6 +107,8 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
       get_adjusted_matrix = resolve_helper("get_adjusted_matrix.R"),
       fit_to_age_monotonic_changes = resolve_helper("fit_to_age_monotonic_changes.R"),
       fit_to_sex_differ_at_decades = resolve_helper("fit_to_sex_differ_at_decades.R"),
+      model_spec = resolve_helper("model_spec.R"),
+      adjust_expression = resolve_helper("adjust_expression.R"),
       watchdog_tar_make = resolve_helper("watchdog_tar_make.R")
     ),
     r_env = raw$r_env %||% list(),

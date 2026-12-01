@@ -1,28 +1,30 @@
-# Setonix / Pawsey — configuration TEMPLATE (Phase 1)
-# Values marked <PLACEHOLDER> are undocumented here and must be filled by the
-# deploying user from Pawsey project documentation. Do not invent account,
-# filesystem, or partition names.
+# Setonix / Pawsey — Phase 2A TEMPLATE (not runtime-validated)
+# Fill every <PLACEHOLDER_*> from Pawsey project documentation before use.
 
 site: pawsey
 pipeline_root: <PLACEHOLDER_PIPELINE_ROOT>
 
 input:
-  h5ad: <PLACEHOLDER_INPUT_H5AD>
+  h5ad: <PLACEHOLDER_INPUT_H5AD_V2>
 
 output:
-  root: <PLACEHOLDER_OUTPUT_ROOT>
-  version_prefix: V2
+  root: <PLACEHOLDER_OUTPUT_ROOT_V2A>
+  version_prefix: V2A
 
 manifest: config/cell_type_manifest.csv
 
+model:
+  mcmc_profile: pilot
+  use_dispersion_prior: false
+  offset_convention: legacy_reciprocal_multiplier
+  coefficient_prior_scale: 1.4
+  family: zero_inflated_negbinomial
+
 slurm:
   account: <PLACEHOLDER_SLURM_ACCOUNT>
-  # Prefer workflow nodes for coordination; compute via crew workers.
   partition: <PLACEHOLDER_PARTITION>
   extra_script_lines:
     - "#SBATCH --export=ALL"
-    # Add Pawsey-specific module/env lines only after they are confirmed, e.g.:
-    # - "module load <PLACEHOLDER_R_MODULE>"
 
 targets:
   use_crew: true
@@ -34,9 +36,6 @@ watchdog:
   poll_seconds: 600
   max_restarts: 3
 
-# Same controller names as Phoenix; resource numbers below are COPIED from
-# Phoenix as a starting point only and MUST be reviewed against Setonix
-# queue/CPU limits before production use.
 controllers:
   elastic_mini:
     workers: 500
@@ -79,10 +78,9 @@ r_env:
   activate: <PLACEHOLDER_R_ACTIVATION>
   cmdstan_path: <PLACEHOLDER_CMDSTAN_PATH>
   notes: >
-    Pawsey runtime validation is PENDING. Prefer workflow nodes for the
-    targets master / coordinator. Compute workers must not require internet.
+    Prefer workflow nodes for the targets master. Workers offline.
+    Mirror package versions from docs/environment/requirements.md.
 
 notes:
-  - This file is a template only. Filling placeholders is required before any Setonix run.
-  - Do not claim Pawsey runtime compatibility until tested on Setonix.
-  - Gadi (PBS) is out of scope for Phase 1.
+  - Template only. Do not claim Setonix runtime compatibility until tested.
+  - Gadi/PBS is out of scope for Phase 2A.

@@ -145,10 +145,10 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
 }
 
 # Guard: never write into known V1 production roots accidentally
-legacy_markers <- c("NEW_CELL_TYPE$", "Nectar/V1")
-if (grepl("NEW_CELL_TYPE$", cfg$output_root) && !grepl("NEW_CELL_TYPE_V2", cfg$output_root)) {
+if (grepl("NEW_CELL_TYPE$", cfg$output_root) &&
+    !grepl("NEW_CELL_TYPE_V2", cfg$output_root)) {
   stop(
-    "Refusing to write to legacy output root without _V2 suffix: ",
+    "Refusing to write to legacy output root without _V2 / _V2A suffix: ",
     cfg$output_root,
     call. = FALSE
   )
@@ -198,6 +198,8 @@ for (cur_ct in cell_type_list) {
 cli_progress_done()
 if (length(error_list)) {
   cli_alert_warning("Finished with errors in: {paste(names(error_list), collapse = ', ')}")
+  # Non-zero exit so orchestrators / CI can detect cell-type failures
+  quit(save = "no", status = 1)
 } else {
   cli_alert_success("All selected cell types finished.")
 }
