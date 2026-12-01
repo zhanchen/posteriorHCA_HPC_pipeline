@@ -1,9 +1,74 @@
 library(targets)
 
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
 # pick up the current cell type from driver script
 if (!exists("cur_ct", envir = .GlobalEnv)) {
   stop("`cur_ct` must be defined in the global environment before sourcing this file")
 }
+
+# Portable config (set by batch_run.R as `.pipeline_cfg`). Legacy absolute
+# Phoenix paths remain as fallback only when no config is supplied.
+if (!exists(".pipeline_cfg", envir = .GlobalEnv)) {
+  .pipeline_cfg <- NULL
+}
+if (is.null(.pipeline_cfg)) {
+  warning(
+    "No `.pipeline_cfg` found; using legacy Phoenix absolute paths. ",
+    "Prefer: Rscript batch_run.R --config config/phoenix.yml --cell-type ...",
+    call. = FALSE
+  )
+  .pipeline_root_fallback <-
+    "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS"
+  .pipeline_cfg <- list(
+    input_h5ad = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/zenodo/pseudobulk_se.h5ad",
+    pipeline_root = .pipeline_root_fallback,
+    tar_cue_mode = "never",
+    use_crew = TRUE,
+    slurm_account = "saigencir003",
+    slurm_partition = NULL,
+    slurm_extra_script_lines = character(),
+    controllers = list(),
+    helpers = list(
+      edit_covariates = file.path(.pipeline_root_fallback, "functions/edit_covariates.R"),
+      remove_unwanted_effect = file.path(.pipeline_root_fallback, "functions/remove_unwanted_effect.R"),
+      get_adjusted_matrix = file.path(.pipeline_root_fallback, "functions/get_adjusted_matrix.R"),
+      fit_to_age_monotonic_changes = file.path(.pipeline_root_fallback, "functions/fit_to_age_monotonic_changes.R"),
+      fit_to_sex_differ_at_decades = file.path(.pipeline_root_fallback, "functions/fit_to_sex_differ_at_decades.R")
+    )
+  )
+}
+
+if (!exists("slurm_script_lines", mode = "function") ||
+    !exists("merge_controller", mode = "function")) {
+  source(
+    file.path(
+      .pipeline_cfg$pipeline_root %||% dirname(normalizePath(".")),
+      "functions",
+      "load_pipeline_config.R"
+    ),
+    local = FALSE
+  )
+}
+
+.hdf5_abs <- normalizePath(.pipeline_cfg$input_h5ad, winslash = "/", mustWork = FALSE)
+.edit_cov_abs <- normalizePath(.pipeline_cfg$helpers$edit_covariates, winslash = "/", mustWork = FALSE)
+.rm_unwanted_abs <- normalizePath(.pipeline_cfg$helpers$remove_unwanted_effect, winslash = "/", mustWork = FALSE)
+.get_adj_abs <- normalizePath(.pipeline_cfg$helpers$get_adjusted_matrix, winslash = "/", mustWork = FALSE)
+.fit_age_abs <- normalizePath(.pipeline_cfg$helpers$fit_to_age_monotonic_changes, winslash = "/", mustWork = FALSE)
+.fit_sex_abs <- normalizePath(.pipeline_cfg$helpers$fit_to_sex_differ_at_decades, winslash = "/", mustWork = FALSE)
+.slurm_lines <- slurm_script_lines(.pipeline_cfg)
+.use_crew <- isTRUE(.pipeline_cfg$use_crew %||% TRUE)
+.cue_mode <- .pipeline_cfg$tar_cue_mode %||% "never"
+.ctrl_mini <- merge_controller("elastic_mini", .pipeline_cfg$controllers$elastic_mini)
+.ctrl_multi <- merge_controller("elastic_multi_cores", .pipeline_cfg$controllers$elastic_multi_cores)
+.ctrl_big <- merge_controller("elastic_big_mem", .pipeline_cfg$controllers$elastic_big_mem)
+.ctrl_30 <- merge_controller("elastic_big_30_cores", .pipeline_cfg$controllers$elastic_big_30_cores)
+
+cli::cli_alert_info("targets pipeline cell type: {cur_ct}")
+cli::cli_alert_info("pseudobulk h5ad: {.path {(.hdf5_abs)}}")
+cli::cli_alert_info("edit_covariates: {.path {(.edit_cov_abs)}}")
+cli::cli_alert_info("crew/slurm: {(.use_crew)}; cue_mode: {(.cue_mode)}")
 
 # cell type:
 # [1] "b naive"         "cd14 mono"       "cd16 mono"       "cd4 naive"
@@ -30,16 +95,13 @@ tar_script_expr <-
       library(tarchetypes)
       library(glue)
       # library(qs)
-      library(crew)
-      library(crew.cluster)
+      if (isTRUE(USE_CREW)) {
+        library(crew)
+        library(crew.cluster)
+      }
       
-      # Set file path -----
-      ## Phoenix HPC setting -----
-      # hdf5_path = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/taskforce_shared_folder/pseudobulk_sample_is_immune"
-      # metadata_path = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/taskforce_shared_folder/cell_metadata_1_0_6_sccomp_input_counts.rds"
-      
-      ## Phoenix setting -----
-      hdf5_path = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/zenodo/pseudobulk_se.h5ad"
+      ## Input paths (injected absolute paths at script-write time) -----
+      hdf5_path = HDF5_ABS
       target_cell_type = CT
       
       tar_option_set(
@@ -49,72 +111,72 @@ tar_script_expr <-
         retrieval = "worker",
         error = "continue",
         
-        cue = tar_cue(mode = "never"),
+        cue = tar_cue(mode = CUE_MODE),
         
         workspace_on_error = TRUE,
         format = "qs",
         
         # debug = "estimates_chunk",  # forces estimates_chunk to cue=always (full re-fit). Comment out for production runs.
         
-        controller = crew_controller_group(
+        controller = if (isTRUE(USE_CREW)) crew_controller_group(
           crew_controller_slurm(
             name = "elastic_mini",
-            workers = 500,
-            tasks_max = 200,
-            seconds_idle = 600,
-            seconds_interval = 10,
-            crashes_max = 7,
+            workers = CTRL_MINI$workers,
+            tasks_max = CTRL_MINI$tasks_max,
+            seconds_idle = CTRL_MINI$seconds_idle,
+            seconds_interval = CTRL_MINI$seconds_interval,
+            crashes_max = CTRL_MINI$crashes_max,
             options_cluster = crew_options_slurm(
-              script_lines = "#SBATCH -A saigencir003",
-              memory_gigabytes_required = c(20, 40, 80, 160),
-              cpus_per_task = 1,
-              time_minutes = c(60 * 4, 60 * 4, 60 * 4, 60 * 4, 60 * 24, 60 * 24),
+              script_lines = SLURM_LINES,
+              memory_gigabytes_required = CTRL_MINI$memory_gigabytes_required,
+              cpus_per_task = CTRL_MINI$cpus_per_task,
+              time_minutes = CTRL_MINI$time_minutes,
               verbose = T
             )
           ),
           crew_controller_slurm(
             name = "elastic_multi_cores",
-            workers = 256,
-            tasks_max = 25,
-            seconds_idle = 300,
-            crashes_max = 7,
+            workers = CTRL_MULTI$workers,
+            tasks_max = CTRL_MULTI$tasks_max,
+            seconds_idle = CTRL_MULTI$seconds_idle,
+            crashes_max = CTRL_MULTI$crashes_max,
             options_cluster = crew_options_slurm(
-              script_lines = "#SBATCH -A saigencir003",
-              memory_gigabytes_required = c(20, 40, 80, 160),
-              cpus_per_task = 8,
-              time_minutes = c(60 * 4, 60 * 4, 60 * 4, 60 * 4, 60 * 24, 60 * 24),
+              script_lines = SLURM_LINES,
+              memory_gigabytes_required = CTRL_MULTI$memory_gigabytes_required,
+              cpus_per_task = CTRL_MULTI$cpus_per_task,
+              time_minutes = CTRL_MULTI$time_minutes,
               verbose = T
             )
           ),
           crew_controller_slurm(
             name = "elastic_big_mem",
-            workers = 150,
-            tasks_max = 20,
-            seconds_idle = 30,
-            crashes_max = 5,
+            workers = CTRL_BIG$workers,
+            tasks_max = CTRL_BIG$tasks_max,
+            seconds_idle = CTRL_BIG$seconds_idle,
+            crashes_max = CTRL_BIG$crashes_max,
             options_cluster = crew_options_slurm(
-              script_lines = "#SBATCH -A saigencir003",
-              memory_gigabytes_required = c(80, 160),
-              cpus_per_task = 2,
-              time_minutes = c(60 * 4, 60 * 4, 60 * 4, 60 * 4, 60 * 24, 60 * 24),
+              script_lines = SLURM_LINES,
+              memory_gigabytes_required = CTRL_BIG$memory_gigabytes_required,
+              cpus_per_task = CTRL_BIG$cpus_per_task,
+              time_minutes = CTRL_BIG$time_minutes,
               verbose = T
             )
           ),
           crew_controller_slurm(
             name = "elastic_big_30_cores",
-            workers = 150,
-            tasks_max = 20,
-            seconds_idle = 30,
-            crashes_max = 5,
+            workers = CTRL_30$workers,
+            tasks_max = CTRL_30$tasks_max,
+            seconds_idle = CTRL_30$seconds_idle,
+            crashes_max = CTRL_30$crashes_max,
             options_cluster = crew_options_slurm(
-              script_lines = "#SBATCH -A saigencir003",
-              memory_gigabytes_required = c(160, 200, 400),
-              cpus_per_task = 30,
-              time_minutes = c(60 * 4, 60 * 4, 60 * 4, 60 * 4, 60 * 24, 60 * 24),
+              script_lines = SLURM_LINES,
+              memory_gigabytes_required = CTRL_30$memory_gigabytes_required,
+              cpus_per_task = CTRL_30$cpus_per_task,
+              time_minutes = CTRL_30$time_minutes,
               verbose = T
             )
           )
-        )
+        ) else NULL
       )
       
       
@@ -122,25 +184,15 @@ tar_script_expr <-
       # Functions -----
       #-----------------------#
       ### edit_covariates ------
-      source(
-        '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/edit_covariates.R'
-      )
+      source(EDIT_COV_ABS)
       ### remove_unwanted_effect ------
-      source(
-        '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/remove_unwanted_effect.R'
-      )
+      source(RM_UNWANTED_ABS)
       ### get_adjusted_matrix ------
-      source(
-        '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/get_adjusted_matrix.R'
-      )
+      source(GET_ADJ_ABS)
       ### fit_to_age_monotonic_changes ------
-      source(
-        '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/fit_to_age_monotonic_changes.R'
-      )
+      source(FIT_AGE_ABS)
       ### fit_to_sex_differ_at_decades ------
-      source(
-        '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/fit_to_sex_differ_at_decades.R'
-      )
+      source(FIT_SEX_ABS)
       
       #-----------------------#
       # Pipeline --------
@@ -858,7 +910,22 @@ tar_script_expr <-
       
     }, ask = FALSE) # end of tar_script
     
-  }, list(CT = cur_ct)) # cur_ct is the cell type
+  }, list(
+    CT = cur_ct,
+    HDF5_ABS = .hdf5_abs,
+    EDIT_COV_ABS = .edit_cov_abs,
+    RM_UNWANTED_ABS = .rm_unwanted_abs,
+    GET_ADJ_ABS = .get_adj_abs,
+    FIT_AGE_ABS = .fit_age_abs,
+    FIT_SEX_ABS = .fit_sex_abs,
+    SLURM_LINES = .slurm_lines,
+    USE_CREW = .use_crew,
+    CUE_MODE = .cue_mode,
+    CTRL_MINI = .ctrl_mini,
+    CTRL_MULTI = .ctrl_multi,
+    CTRL_BIG = .ctrl_big,
+    CTRL_30 = .ctrl_30
+  )) # cur_ct is the cell type; paths/controllers injected from config
 
 eval(tar_script_expr)
 cli::cli_alert_success("Write tar_script successfully!")

@@ -1,155 +1,203 @@
+#!/usr/bin/env Rscript
+# Batch / single-cell-type driver for the posteriorHCA targets pipeline.
+#
+# Examples:
+#   Rscript batch_run.R --config config/phoenix.yml --cell-type plasma
+#   Rscript batch_run.R --config config/phoenix.yml --cell-type nk --dry-run
+#   Rscript batch_run.R --config config/phoenix.yml --from-manifest --preflight
+#
+# Activate the Phoenix R environment first:
+#   bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma'
+
 library(targets)
 library(tidyverse)
 library(cli)
 library(glue)
 
-source(
-  "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/functions/watchdog_tar_make.R"
+resolve_pipeline_root <- function() {
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) == 1L) {
+    return(dirname(normalizePath(sub("^--file=", "", file_arg), mustWork = TRUE)))
+  }
+  normalizePath(".", winslash = "/", mustWork = TRUE)
+}
+
+pipeline_root <- resolve_pipeline_root()
+source(file.path(pipeline_root, "functions", "load_pipeline_config.R"))
+source(file.path(pipeline_root, "functions", "select_cell_types.R"))
+source(file.path(pipeline_root, "functions", "watchdog_tar_make.R"))
+
+args <- parse_batch_args(commandArgs(trailingOnly = TRUE))
+if (isTRUE(args$help) || (is.null(args$config) && !length(args$cell_types) && !args$from_manifest)) {
+  print_batch_help()
+  if (isTRUE(args$help)) quit(save = "no", status = 0)
+}
+
+if (is.null(args$config)) {
+  stop("`--config` is required (e.g. config/phoenix.yml).", call. = FALSE)
+}
+
+config_path <- args$config
+if (!grepl("^/", config_path) && !file.exists(config_path)) {
+  alt <- file.path(pipeline_root, config_path)
+  if (file.exists(alt)) config_path <- alt
+}
+
+cfg <- load_pipeline_config(config_path, validate = TRUE)
+cfg$pipeline_root <- pipeline_root
+# Re-resolve helpers against the actual script location
+cfg$helpers <- list(
+  edit_covariates = file.path(pipeline_root, "functions", "edit_covariates.R"),
+  remove_unwanted_effect = file.path(pipeline_root, "functions", "remove_unwanted_effect.R"),
+  get_adjusted_matrix = file.path(pipeline_root, "functions", "get_adjusted_matrix.R"),
+  fit_to_age_monotonic_changes = file.path(pipeline_root, "functions", "fit_to_age_monotonic_changes.R"),
+  fit_to_sex_differ_at_decades = file.path(pipeline_root, "functions", "fit_to_sex_differ_at_decades.R"),
+  watchdog_tar_make = file.path(pipeline_root, "functions", "watchdog_tar_make.R")
 )
 
-# cell type:
-# [1] "b naive"         "cd14 mono"       "cd16 mono"       "cd4 naive"
-# [5] "cd4 tcm"         "cd4 th17 em"     "cd8 naive"       "cd8 tcm"
-# [9] "cd8 tem"         "t cd4"           "t cd8"           "tgd"
-# [13] "treg"            "monocytic"       "b memory"        "cd4 th1/th17 em"
-# [17] "cytotoxic"       "cd4 th2 em"      "progenitor"      "mait"
-# [21] "nk"              "t"               "macrophage"      "cd4 fh em"
-# [25] "cd4 tem"         "cd4 th1 em"      "cdc"             "b"
-# [29] "dc"              "plasma"          "granulocyte"     "erythrocyte"
-# [33] "pdc"             "ilc"             "neuron"          "glial"
-# [37] "pericyte"        "endothelial"     "immune"          "blood"
-# [41] "muscle"          "stromal"         "mesothelial"     "epithelial"
-# [45] "liver"           "mast"            "nkt"             "renal"
-# [49] "endocrine"       "reproductive"    "secretory"       "fat"
-# [53] "pneumocyte"      "myoepithelial"   "sensory"         "lens"
-# [57] "epidermal"       "cartilage"       "bone"
+val <- validate_pipeline_config(cfg, strict_paths = !isTRUE(args$dry_run))
+if (length(val$warnings)) {
+  for (w in val$warnings) cli_alert_warning(w)
+}
+if (!val$ok) {
+  stop(paste(val$problems, collapse = "\n"), call. = FALSE)
+}
 
-# cell_type_list <- c(
-#   "plasma", 
-#   "nk",
-#   "cd4 naive",
-#   "cd8 naive",
-#   "cd4 th1/th17 em",
-#   "cd4 th17 em",
-#   "mait",
-#   "cytotoxic",
-#   "tgd",
-#   "cd4 fh em",
-#   "cd4 th2 em",
-#   "cd8 tem",
-#   "cd4 tcm",
-#   "b memory",
-#   "b naive",
-#   "macrophage",
-#   "cd8 tcm",
-#   "treg"
-# )
-
-# cell_type_list <- c(
-#   "plasma",
-#   "nk",
-#   "cd4 naive",
-#   "cd8 naive",
-#   "cd4 th1/th17 em",
-#   "cd4 th17 em",
-#   "mait",
-#   # "cytotoxic", # drop
-#   "tgd",
-#   "cd4 fh em",
-#   "cd4 th2 em",
-#   "cd8 tem",
-#   "cd4 tcm",
-#   "b memory",
-#   "b naive",
-#   "macrophage",
-#   "cd8 tcm",
-#   "treg",
-#   "monocytic"
-# )
-
-# cell_type_list <- 'epithelial'
-
-# cell_type_list <- c(
-#   'stromal',
-#   'muscle',
-#   'secretory',
-#   'pericyte',
-#   'endothelial'
-# )
-
-# 9 atlas labels with no NEW_CELL_TYPE store yet (names match comment list above)
-# cell_type_list <- c(
-#   "cd4 th1 em",
-#   "granulocyte",
-#   "nkt",
-#   "cdc",
-#   "pdc",
-#   "cd14 mono",
-#   "cd16 mono",
-#   "ilc",
-#   "mast"
-# )
-
-# Resume after hang: cdc unfinished + 5 not started
-# (cd4 th1 em, granulocyte, nkt already ALL done)
-cell_type_list <- c(
-  "cdc",
-  "pdc",
-  "cd14 mono",
-  "cd16 mono",
-  "ilc",
-  "mast"
+cell_type_list <- select_cell_types(
+  cell_types = args$cell_types,
+  from_manifest = args$from_manifest,
+  manifest_path = cfg$manifest_path
 )
 
-# Store results
+cli_h1("posteriorHCA batch_run")
+cli_alert_info("site: {cfg$site}")
+cli_alert_info("config: {.path {cfg$config_path}}")
+cli_alert_info("pipeline_root: {.path {cfg$pipeline_root}}")
+cli_alert_info("input_h5ad: {.path {cfg$input_h5ad}}")
+cli_alert_info("output_root: {.path {cfg$output_root}}")
+cli_alert_info("version_prefix: {cfg$version_prefix}")
+cli_alert_info("cell types ({length(cell_type_list)}): {paste(cell_type_list, collapse = ', ')}")
+
+if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
+  cli_h2("Dry-run / preflight")
+  for (cur_ct in cell_type_list) {
+    cur_path <- cell_type_output_dir(cfg, cur_ct)
+    store <- file.path(cur_path, cfg$store_name)
+    cli_alert_info(
+      "{cur_ct} -> dir={.path {cur_path}} store={.path {store}} storage_name={make.names(cur_ct)}"
+    )
+  }
+
+  if (isTRUE(args$preflight)) {
+    # Write targets graph for the first cell type only (lightweight inspection).
+    # Disable crew controllers here so login/workflow nodes can inspect the
+    # graph without loading crew.cluster / nanonext (often GLIBC-sensitive).
+    cur_ct <- cell_type_list[[1]]
+    cur_path <- cell_type_output_dir(cfg, cur_ct)
+    dir.create(cur_path, recursive = TRUE, showWarnings = FALSE)
+    setwd(cur_path)
+    cfg_pre <- cfg
+    cfg_pre$use_crew <- FALSE
+    .pipeline_cfg <<- cfg_pre
+    assign("cur_ct", cur_ct, envir = .GlobalEnv)
+    source(file.path(pipeline_root, "dynamic_tar_script.R"), local = FALSE)
+
+    script_file <- "_targets.R"
+    if (file.exists(script_file)) {
+      txt <- readLines(script_file, warn = FALSE)
+      cli_alert_success("Wrote {.path {file.path(cur_path, script_file)}} ({length(txt)} lines)")
+      # Isolation: ensure H5AD path and helpers are not the legacy zenodo path
+      # unless config intentionally points there.
+      if (any(grepl("NEW_CELL_TYPE_V2|hca2024_2025_pseudobulk", txt))) {
+        cli_alert_success("Script references V2 / merged HCA input paths")
+      }
+      if (any(grepl("cue_mode|tar_cue\\(mode", txt)) || any(grepl('mode = "never"|mode = \'never\'', txt))) {
+        cli_alert_info("tar_cue mode present in generated script (store isolation relies on V2 output root)")
+      }
+    }
+
+    g <- tryCatch(tar_network(targets_only = TRUE), error = function(e) e)
+    if (inherits(g, "error")) {
+      cli_alert_warning("tar_network failed: {g$message}")
+      if (file.exists(script_file)) {
+        blob <- paste(txt, collapse = "\n")
+        m <- gregexpr("tar_target\\(\\s*([A-Za-z0-9_]+)", blob, perl = TRUE)
+        hits <- regmatches(blob, m)[[1]]
+        extracted <- unique(sub("tar_target\\(\\s*", "", hits))
+        cli_alert_info(
+          "Parsed tar_target names: {paste(extracted, collapse = ', ')}"
+        )
+      }
+    } else {
+      cli_alert_success(
+        "targets graph for '{cur_ct}' has {nrow(g$vertices)} vertices / {nrow(g$edges)} edges"
+      )
+      print(g$vertices$name)
+    }
+    cli_alert_info(
+      "Preflight does not launch tar_make / crew sampling."
+    )
+  }
+
+  cli_alert_success("Dry-run complete (no production sampling).")
+  quit(save = "no", status = 0)
+}
+
+# Guard: never write into known V1 production roots accidentally
+legacy_markers <- c("NEW_CELL_TYPE$", "Nectar/V1")
+if (grepl("NEW_CELL_TYPE$", cfg$output_root) && !grepl("NEW_CELL_TYPE_V2", cfg$output_root)) {
+  stop(
+    "Refusing to write to legacy output root without _V2 suffix: ",
+    cfg$output_root,
+    call. = FALSE
+  )
+}
+
+dir.create(cfg$output_root, recursive = TRUE, showWarnings = FALSE)
+
 done_list <- list()
 error_list <- list()
-
-root_path = '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE'
-script_path <- '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/dynamic_tar_script.R'
+script_path <- file.path(pipeline_root, "dynamic_tar_script.R")
 
 cli_progress_bar("Processing cell types", total = length(cell_type_list))
 
 for (cur_ct in cell_type_list) {
-  
-  setwd(root_path)
-  
   tryCatch({
-    
-    cli_alert_info(glue('Working on {cur_ct}...'))
-    
-    cur_path = glue::glue('{root_path}/V1_{cur_ct %>% make.names}')
-    if(!dir.exists(cur_path)) dir.create(cur_path)
-    if(dir.exists(cur_path)) cli_alert_success(glue('{cur_ct} directory created successfully!'))
-    
+    cli_alert_info(glue("Working on {cur_ct}..."))
+    cur_path <- cell_type_output_dir(cfg, cur_ct)
+    if (!dir.exists(cur_path)) dir.create(cur_path, recursive = TRUE)
+    if (dir.exists(cur_path)) {
+      cli_alert_success(glue("{cur_ct} directory ready: {cur_path}"))
+    }
+
     setwd(cur_path)
-    source(script_path)
+    .pipeline_cfg <<- cfg
+    assign("cur_ct", cur_ct, envir = .GlobalEnv)
+    source(script_path, local = FALSE)
     tar_option_set(debug = character(0))
-    # tar_make(
-    #   names = "adjust_age",
-    #   shortcut = TRUE,
-    #   callr_function = NULL
-    # )
-    # Full new run with crew-hang watchdog (auto clear progress + retry)
+
     tar_make_with_crew_watchdog(
-      store = file.path(cur_path, "_targets"),
-      idle_minutes = 120,
-      poll_seconds = 600,
-      max_restarts = 3,
+      store = file.path(cur_path, cfg$store_name),
+      idle_minutes = cfg$watchdog$idle_minutes %||% 120,
+      poll_seconds = cfg$watchdog$poll_seconds %||% 600,
+      max_restarts = cfg$watchdog$max_restarts %||% 3,
       callr_function = NULL
     )
-    
-    cli_alert_success(glue('{cur_ct} ALL done!'))
+
+    cli_alert_success(glue("{cur_ct} ALL done!"))
     done_list <- append(done_list, cur_ct)
-    
   }, error = function(e) {
     cli_alert_danger(glue("Error in {cur_ct}: {e$message}"))
     error_list[[cur_ct]] <<- e$message
   })
-  
-  # Progress update regardless of success or error
+
   cli_progress_update()
-  
 }
 
 cli_progress_done()
+if (length(error_list)) {
+  cli_alert_warning("Finished with errors in: {paste(names(error_list), collapse = ', ')}")
+} else {
+  cli_alert_success("All selected cell types finished.")
+}

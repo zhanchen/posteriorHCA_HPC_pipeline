@@ -2,7 +2,11 @@ get_brms_tar <-
   function(
     cell_type, 
     gene_id, 
-    base_path = '/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE/'
+    # Prefer NEW_CELL_TYPE_V2 when set; fall back to historical V1 root.
+    base_path = Sys.getenv(
+      "POSTERIOR_HCA_OUTPUT_ROOT",
+      unset = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2/"
+    )
   ){
     
     cli::cli_alert_info("Locating cell type `{cell_type}` under {base_path} ...")

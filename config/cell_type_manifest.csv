@@ -1,0 +1,63 @@
+cell_type,storage_cell_type,annotation_level,is_immune,previously_published,previously_attempted,published_version,published_n_genes,available_in_new_data,n_pseudobulk_profiles,n_donors,n_datasets,n_tissues,eligible,include_in_v2,inclusion_reason,notes
+b memory,b.memory,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7978,TRUE,5962,3475,137,115,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+b naive,b.naive,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7944,TRUE,5543,3268,126,119,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd14 mono,cd14.mono,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7990,TRUE,7374,4039,110,102,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd16 mono,cd16.mono,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7956,TRUE,4894,2947,85,63,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 fh em,cd4.fh.em,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,10666,TRUE,3477,2151,94,104,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 naive,cd4.naive,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8020,TRUE,5007,2982,101,100,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 tcm,cd4.tcm,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7982,TRUE,4993,3042,101,89,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 th1 em,cd4.th1.em,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8955,TRUE,5379,3294,105,108,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 th1/th17 em,cd4.th1.th17.em,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8675,TRUE,5840,3618,104,120,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,make.names -> cd4.th1.th17.em (slash becomes .); confirmed 1:1 with catalog
+cd4 th17 em,cd4.th17.em,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,10276,TRUE,4755,2693,102,115,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd4 th2 em,cd4.th2.em,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,10135,TRUE,4118,2353,104,109,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd8 naive,cd8.naive,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7920,TRUE,4266,2423,87,93,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd8 tcm,cd8.tcm,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8670,TRUE,6197,3733,106,118,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cd8 tem,cd8.tem,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7992,TRUE,6617,4009,112,124,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cdc,cdc,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8039,TRUE,6454,3555,105,88,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+cytotoxic,cytotoxic,parent_or_aggregate,TRUE,TRUE,TRUE,V1/ver_no=1,7935,TRUE,6239,3470,100,104,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Published in Nectar; later batch_run comments mark as drop — retained for review/include_in_v2=TRUE because published
+endothelial,endothelial,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,8897,TRUE,20871,3627,196,201,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+epithelial,epithelial,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,10696,TRUE,5647,1764,112,126,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+granulocyte,granulocyte,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,9780,TRUE,999,655,115,97,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+ilc,ilc,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,9761,TRUE,2398,689,37,56,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+macrophage,macrophage,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,10724,TRUE,3751,2016,164,178,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+mait,mait,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8123,TRUE,3736,2084,69,74,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+mast,mast,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,9243,TRUE,2187,1219,80,120,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+monocytic,monocytic,parent_or_aggregate,TRUE,TRUE,TRUE,V1/ver_no=1,10632,TRUE,6488,3898,200,150,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+muscle,muscle,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,9369,TRUE,5119,2465,124,130,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+nk,nk,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7900,TRUE,7209,4511,100,98,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+nkt,nkt,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8544,TRUE,850,484,52,71,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+pdc,pdc,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8324,TRUE,4116,2673,84,60,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+pericyte,pericyte,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,10431,TRUE,4130,2853,141,138,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+plasma,plasma,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,8256,TRUE,5190,3244,131,129,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+secretory,secretory,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,9964,TRUE,8004,733,39,51,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+stromal,stromal,nonimmune_label,FALSE,TRUE,TRUE,V1/ver_no=1,10839,TRUE,7838,782,60,105,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,Non-immune previously published model; include_in_v2=TRUE
+tgd,tgd,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7942,TRUE,4612,2632,89,108,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+treg,treg,L3_leaf,TRUE,TRUE,TRUE,V1/ver_no=1,7963,TRUE,6172,3718,113,119,TRUE,TRUE,previously published in Nectar catalog; present in merged H5AD,NA
+Unknown,Unknown,other,TRUE,FALSE,FALSE,NA,NA,TRUE,4353,2669,135,150,TRUE,FALSE,not selected for v2 auto-include,is_immune flag inconsistent with label semantics in H5AD obs; scientific review required
+b,b,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,5474,3433,139,128,TRUE,FALSE,not selected for v2 auto-include,NA
+blood,blood,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,1361,256,24,38,TRUE,FALSE,not selected for v2 auto-include,NA
+bone,bone,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,37,17,5,4,TRUE,FALSE,not selected for v2 auto-include,NA
+cartilage,cartilage,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,102,49,8,15,TRUE,FALSE,not selected for v2 auto-include,NA
+cd4 tem,cd4.tem,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,4202,2323,87,80,TRUE,FALSE,not selected for v2 auto-include,NA
+dc,dc,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,908,618,77,68,TRUE,FALSE,not selected for v2 auto-include,NA
+endocrine,endocrine,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,4306,395,23,48,TRUE,FALSE,not selected for v2 auto-include,NA
+epidermal,epidermal,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,498,263,18,37,TRUE,FALSE,not selected for v2 auto-include,NA
+erythrocyte,erythrocyte,L3_leaf,TRUE,FALSE,FALSE,NA,NA,TRUE,2085,747,61,89,TRUE,FALSE,not selected for v2 auto-include,NA
+fat,fat,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,965,311,18,25,TRUE,FALSE,not selected for v2 auto-include,NA
+glial,glial,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,20675,2306,142,140,TRUE,FALSE,not selected for v2 auto-include,NA
+immune,immune,parent_or_aggregate,FALSE,FALSE,FALSE,NA,NA,TRUE,8684,2858,188,131,TRUE,FALSE,not selected for v2 auto-include,is_immune flag inconsistent with label semantics in H5AD obs; scientific review required
+lens,lens,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,18,8,2,2,TRUE,FALSE,not selected for v2 auto-include,NA
+liver,liver,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,503,101,16,8,TRUE,FALSE,not selected for v2 auto-include,NA
+mesothelial,mesothelial,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,1020,328,21,44,TRUE,FALSE,not selected for v2 auto-include,NA
+myoepithelial,myoepithelial,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,180,70,5,9,TRUE,FALSE,not selected for v2 auto-include,NA
+neuron,neuron,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,26720,2075,141,116,TRUE,FALSE,not selected for v2 auto-include,NA
+non immune,non.immune,L3_leaf,TRUE,FALSE,FALSE,NA,NA,TRUE,2503,2031,51,89,TRUE,FALSE,not selected for v2 auto-include,is_immune flag inconsistent with label semantics in H5AD obs; scientific review required
+other,other,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,4832,2240,245,200,TRUE,FALSE,not selected for v2 auto-include,NA
+pneumocyte,pneumocyte,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,465,345,6,7,TRUE,FALSE,not selected for v2 auto-include,NA
+progenitor,progenitor,L3_leaf,FALSE,FALSE,FALSE,NA,NA,TRUE,6987,3989,223,199,TRUE,FALSE,not selected for v2 auto-include,NA
+renal,renal,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,753,190,10,5,TRUE,FALSE,not selected for v2 auto-include,NA
+reproductive,reproductive,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,28,23,4,7,TRUE,FALSE,not selected for v2 auto-include,NA
+sensory,sensory,nonimmune_label,FALSE,FALSE,FALSE,NA,NA,TRUE,482,9,1,1,TRUE,FALSE,not selected for v2 auto-include,NA
+t,t,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,6483,4226,117,131,TRUE,FALSE,not selected for v2 auto-include,NA
+t cd4,t.cd4,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,6590,3328,104,117,TRUE,FALSE,not selected for v2 auto-include,NA
+t cd8,t.cd8,parent_or_aggregate,TRUE,FALSE,FALSE,NA,NA,TRUE,5490,3131,76,83,TRUE,FALSE,not selected for v2 auto-include,NA

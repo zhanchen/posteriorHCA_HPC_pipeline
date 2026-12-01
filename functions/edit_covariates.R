@@ -7,20 +7,28 @@ edit_covariates = function(tbl){
         "lung", "lung parenchyma", "alveolus of lung",  "bronchus",
         "respiratory airway", "pleura", "pleural effusion", "middle lobe of right lung",
         "upper lobe of left lung", "lower lobe of left lung", "upper lobe of right lung",
-        "lower lobe of right lung", "lingula of left lung", "right lung", "left lung"
+        "lower lobe of right lung", "lingula of left lung", "right lung", "left lung",
+        "terminal bronchus", "segmental bronchus", "epithelium of main bronchus",
+        "epithelial lining fluid"
       ),
 
-      "trachea" = c( "epithelium of trachea", "trachea"),
+      "trachea" = c( "epithelium of trachea", "trachea", "carina of trachea"),
 
       # Cardiovascular System
       "cardiovascular system" = c(
         "heart", "heart left ventricle", "heart right ventricle", "cardiac ventricle",
         "cardiac atrium", "right cardiac atrium", "left cardiac atrium", "apex of heart",
         "aorta", "coronary artery",
-        "venous blood", "anterior wall of left ventricle", "myocardium", "interventricular septum", "ventricular tissue", "basal zone of heart"
+        "venous blood", "anterior wall of left ventricle", "myocardium", "interventricular septum", "ventricular tissue", "basal zone of heart",
+        "abdominal aorta", "arch of aorta", "ascending aorta", "descending aorta",
+        "bulb of aorta", "apical region of left ventricle", "right atrium auricular region",
+        "right coronary artery"
       ),
 
-      "vasculature" = c("kidney blood vessel", "artery", "vein", "vasculature", "mesenteric artery"),
+      "vasculature" = c(
+        "kidney blood vessel", "artery", "vein", "vasculature", "mesenteric artery",
+        "carotid artery segment", "iliac artery", "pulmonary artery"
+      ),
 
       # Umbilical Cord Blood
       "umbilical cord blood" = "umbilical cord blood",
@@ -45,7 +53,8 @@ edit_covariates = function(tbl){
 
         # Epithelium
         "epithelium of small intestine", "jejunal epithelium", "ileal epithelium",
-        "submucosa of ileum", "lamina propria of small intestine"
+        "submucosa of ileum", "lamina propria of small intestine",
+        "jejunum lamina propria"
       ),
 
       # Large Intestine
@@ -57,18 +66,20 @@ edit_covariates = function(tbl){
 
         # epithelium
         "colonic epithelium", "submucosa of ascending colon", "lamina propria of large intestine",
-        "mucosa of colon", "lamina propria of mucosa of colon", "caecum epithelium"
+        "mucosa of colon", "lamina propria of mucosa of colon", "caecum epithelium",
+        "colorectum"
       ),
 
       # Digestive System (General)
       "digestive system (general)" = c(
-        "intestine", "hindgut", "lamina propria", "mucosa"
+        "intestine", "hindgut", "lamina propria", "mucosa", "intestinal mucosa"
       ),
 
       # Nasal, Oral, and Pharyngeal Regions
       "nasal, oral, and pharyngeal regions" = c(
         "nasal cavity", "nasopharynx", "oral mucosa", "tongue", "anterior part of tongue",
-        "posterior part of tongue", "gingiva", "nose", "saliva"
+        "posterior part of tongue", "gingiva", "nose", "saliva",
+        "oropharynx", "nasal cavity epithelium"
       ),
 
       # Cerebral Lobes and Cortical Areas
@@ -82,7 +93,12 @@ edit_covariates = function(tbl){
         "occipital lobe", "right occipital lobe", "primary visual cortex",
         "occipital cortex", "insular cortex", "parietal cortex", "temporal cortex",
         "frontal cortex", "Brodmann (1909) area 4", "temporoparietal junction",
-        "middle temporal gyrus", "cingulate cortex", "brain", "brain white matter", "cerebral cortex", "cerebral nuclei"
+        "middle temporal gyrus", "cingulate cortex", "brain", "brain white matter", "cerebral cortex", "cerebral nuclei",
+        "Brodmann (1909) area 7", "Brodmann (1909) area 9", "Brodmann (1909) area 17",
+        "cortex", "lower layers of the cortex", "upper layers of the cortex",
+        "white matter of frontal lobe", "white matter of occipital lobe",
+        "white matter of parietal lobe", "white matter of temporal lobe",
+        "cerebral subcortex"
       ),
 
       # Limbic and Basal Systems
@@ -91,38 +107,45 @@ edit_covariates = function(tbl){
         "hypothalamus", "thalamic complex", "dentate nucleus", "basal ganglion",
         "caudate nucleus", "putamen", "substantia nigra pars compacta",
         "lateral ganglionic eminence", "medial ganglionic eminence",
-        "caudal ganglionic eminence", "ganglionic eminence"
+        "caudal ganglionic eminence", "ganglionic eminence",
+        "amygdala", "striatum", "caudate-putamen", "nucleus accumbens",
+        "arcuate nucleus of hypothalamus", "basal forebrain", "dorsal plus ventral thalamus"
       ),
 
       # Brainstem and Cerebellar Structures
       "brainstem and cerebellar structures" = c(
         "pons", "midbrain", "myelencephalon", "telencephalon", "forebrain",
         "cerebellum", "cerebellum vermis lobule", "cerebellar cortex",
-        "hemisphere part of cerebellar posterior lobe", "white matter of cerebellum"
+        "hemisphere part of cerebellar posterior lobe", "white matter of cerebellum",
+        "hindbrain", "medulla oblongata", "metencephalon", "diencephalon",
+        "midbrain tectum", "midbrain tegmentum", "ventral part of telencephalon",
+        "cerebellar peduncular complex"
       ),
 
       # General Brain and Major Structures
       "general brain and major structures" = c(
-        "spinal cord", "neural tube", "cervical spinal cord white matter"
+        "spinal cord", "neural tube", "cervical spinal cord white matter",
+        "meninx", "brain meninx", "forebrain meninges"
       ),
 
       # Muscular System (Skeletal Muscles)
       "muscular system (skeletal muscles)" = c(
         "rectus abdominis muscle", "gastrocnemius", "muscle of abdomen", "muscle organ",
-        "muscle tissue", "pelvic diaphragm muscle", "skeletal muscle tissue", "muscle of pelvic diaphragm"
+        "muscle tissue", "pelvic diaphragm muscle", "skeletal muscle tissue", "muscle of pelvic diaphragm",
+        "intercostal muscle", "skeletal muscle organ, vertebrate"
       ),
 
       # Connective Tissue
       "connective tissue" = c(
         "connective tissue", "tendon of semitendinosus", "vault of skull", "bone spine",
-        "rib"
+        "rib", "tendon of quadriceps femoris", "calcaneal tendon"
       ),
 
       # Adipose Tissue
       "adipose tissue" = c(
         "adipose tissue", "subcutaneous adipose tissue", "visceral abdominal adipose tissue",
         "perirenal fat", "omental fat pad", "subcutaneous abdominal adipose tissue",
-        "abdominal adipose tissue"
+        "abdominal adipose tissue", "visceral fat"
       ),
 
       # Endocrine System
@@ -134,7 +157,8 @@ edit_covariates = function(tbl){
       # Lymphatic System
       "lymphatic system" = c(
         "lymph node", "mesenteric lymph node", "thoracic lymph node",
-        "cervical lymph node", "bronchopulmonary lymph node", "tonsil", "inguinal lymph node"
+        "cervical lymph node", "bronchopulmonary lymph node", "tonsil", "inguinal lymph node",
+        "cystic lymph node"
       ),
 
       # Integumentary System (Skin)
@@ -154,7 +178,7 @@ edit_covariates = function(tbl){
       "pancreas" = c( "pancreas", "exocrine pancreas" ),
 
       # Gastrointestinal Accessory Organs
-      "liver" = c( "liver", "caudate lobe of liver", "hepatic cecum" ),
+      "liver" = c( "liver", "caudate lobe of liver", "hepatic cecum", "right lobe of liver", "left lobe of liver" ),
 
       # Spleen
       "spleen" = "spleen",
@@ -172,7 +196,8 @@ edit_covariates = function(tbl){
       "female reproductive system" = c(
         "uterus", "myometrium", "fallopian tube", "ampulla of uterine tube",
         "fimbria of uterine tube", "uterine cervix", "endometrium",
-        "decidua", "decidua basalis", "placenta", "yolk sac", "isthmus of fallopian tube"
+        "decidua", "decidua basalis", "placenta", "yolk sac", "isthmus of fallopian tube",
+        "ampulla of fallopian tube", "fimbria of fallopian tube"
       ),
       "ovary" = "ovary",
 
@@ -189,7 +214,7 @@ edit_covariates = function(tbl){
       # Renal System
       "renal system" = c(
         "kidney", "cortex of kidney", "renal medulla", "renal papilla",
-        "renal pelvis", "ureter", "bladder organ"
+        "renal pelvis", "ureter", "bladder organ", "urinary bladder"
       ),
 
       # Miscellaneous Glands
@@ -221,7 +246,21 @@ edit_covariates = function(tbl){
         "eye",
         "inner ear",
         "vestibular system",
-        "primary auditory cortex"
+        "primary auditory cortex",
+        "chorioretinal region",
+        "optic choroid",
+        "optic disc",
+        "pigmented layer of retina",
+        "ocular surface region",
+        "uvea",
+        "cranial nerve II",
+        "central retina",
+        "corneal endothelium",
+        "corneal epithelium",
+        "eyeball of camera-type eye",
+        "substantia propria of cornea",
+        "tunica fibrosa of eyeball",
+        "choroid plexus epithelium"
       ),
 
       # Digestive Tract Junctions and Connections
@@ -254,6 +293,8 @@ edit_covariates = function(tbl){
       "Japanese", "Japanese",
       "African American", "African",
       "Hispanic or Latin American", "Hispanic/Latin American",
+      # Near-duplicate of Hispanic or Latin American (HCA / CELLxGENE wording)
+      "Hispanic or Latin", "Hispanic/Latin American",
       "Singaporean Chinese", "East Asian",
       "Han Chinese", "East Asian",
       "Singaporean Indian", "South Asian",
@@ -261,6 +302,7 @@ edit_covariates = function(tbl){
       "British", "European",
       "African", "African",
       "South Asian", "South Asian",
+      "Indian", "South Asian",
       "European American", "European",
       "East Asian", "East Asian",
       "American", "Other/Unknown",
@@ -269,15 +311,25 @@ edit_covariates = function(tbl){
       "Jewish Israeli", "Middle Eastern & North African",
       "Chinese", "East Asian",
       "South East Asian", "Other/Unknown",
+      # Align with South East Asian
+      "Thai", "Other/Unknown",
       "Greater Middle Eastern  (Middle Eastern or North African or Persian)", "Middle Eastern & North African",
+      "Middle Eastern", "Middle Eastern & North African",
+      "Arab", "Middle Eastern & North African",
       "Native American", "Native American & Pacific Islander",
       "Pacific Islander", "Native American & Pacific Islander",
       "Finnish", "European",
+      "German", "European",
       "Bangladeshi", "South Asian",
       "Native American,Hispanic or Latin American", "Hispanic/Latin American",
       "Irish", "European",
       "Iraqi", "Middle Eastern & North African",
-      "European,Asian", "European"
+      "Ethiopian", "African",
+      "European,Asian", "European",
+      # Multi-ancestry strings (||)
+      "European American || Asian", "European",
+      "European American || Hispanic or Latin", "Hispanic/Latin American",
+      "African American || European American || Native American", "Other/Unknown"
     )
 
     assay_data_grouped <- tribble(
@@ -305,7 +357,11 @@ edit_covariates = function(tbl){
       "STRT-seq", "Plate based Technologies",
       "inDrop", "Drop based Technologies",
       "Smart-seq v4", "Smart seq",
-      "ScaleBio single cell RNA sequencing", "Other Technologies"
+      "ScaleBio single cell RNA sequencing", "Other Technologies",
+      "10x multiome", "10x Genomics 3",
+      "CEL-seq", "Plate based Technologies",
+      "modified STRT-seq", "Plate based Technologies",
+      "Quartz-seq", "Plate based Technologies"
     )
 
 
@@ -496,6 +552,15 @@ edit_covariates = function(tbl){
       # left_join(age_bin_table, copy=TRUE) |>
 
       # ETHNICITY
+      # Treat missing self-reported ethnicity like "unknown" so the join maps
+      # to Other/Unknown (dplyr left_join does not match NA to NA).
+      mutate(
+        self_reported_ethnicity = if_else(
+          is.na(self_reported_ethnicity),
+          "unknown",
+          self_reported_ethnicity
+        )
+      ) |>
       left_join(ethnicity_grouped, copy=TRUE) |>
 
       # dplyr::select(

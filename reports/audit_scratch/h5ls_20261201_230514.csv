@@ -1,0 +1,73 @@
+group,name,otype,dclass,dim
+/,X,H5I_DATASET,FLOAT,14063 x 303136
+/,layers,H5I_GROUP,,
+/,obs,H5I_GROUP,,
+/obs,.aggregated_cells,H5I_DATASET,INTEGER,303136
+/obs,_index,H5I_DATASET,STRING,303136
+/obs,age_days,H5I_GROUP,,
+/obs/age_days,mask,H5I_DATASET,ENUM,303136
+/obs/age_days,values,H5I_DATASET,INTEGER,303136
+/obs,alive,H5I_DATASET,ENUM,303136
+/obs,assay,H5I_DATASET,STRING,303136
+/obs,atlas_id,H5I_DATASET,STRING,303136
+/obs,cell_annotation_azimuth_l2,H5I_DATASET,STRING,303136
+/obs,cell_type_unified_ensemble,H5I_DATASET,STRING,303136
+/obs,count_upper_bound,H5I_DATASET,FLOAT,303136
+/obs,dataset_id,H5I_DATASET,STRING,303136
+/obs,disease,H5I_DATASET,STRING,303136
+/obs,donor_id,H5I_DATASET,STRING,303136
+/obs,empty_droplet,H5I_DATASET,ENUM,303136
+/obs,high_mitochondrion,H5I_DATASET,ENUM,303136
+/obs,inferred_distribution,H5I_DATASET,STRING,303136
+/obs,inversed_inferred_distribution,H5I_DATASET,STRING,303136
+/obs,is_immune,H5I_DATASET,ENUM,303136
+/obs,nfeature_expressed_threshold,H5I_DATASET,FLOAT,303136
+/obs,sample_id,H5I_DATASET,STRING,303136
+/obs,sample_identifier,H5I_DATASET,STRING,303136
+/obs,scDblFinder.class,H5I_DATASET,STRING,303136
+/obs,self_reported_ethnicity,H5I_DATASET,STRING,303136
+/obs,sex,H5I_DATASET,STRING,303136
+/obs,sex_ontology_term_id,H5I_DATASET,STRING,303136
+/obs,tissue,H5I_DATASET,STRING,303136
+/,obsm,H5I_GROUP,,
+/,obsp,H5I_GROUP,,
+/,uns,H5I_GROUP,,
+/uns,X_name,H5I_DATASET,STRING,( 0 )
+/uns,latest_filter_scope_report__HCA_2024,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2024,analysis_method,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,confidence,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,expression_dependencies,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies,expr_1,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,expression_text,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,referenced_assays,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,referenced_coldata,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,referenced_rowdata,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,scope,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,uses_assays,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,uses_coldata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2024/expression_dependencies/expr_1,uses_rowdata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,scope,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,targets_assays,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,targets_coldata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2024,targets_rowdata,H5I_DATASET,ENUM,( 0 )
+/uns,latest_filter_scope_report__HCA_2025,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2025,analysis_method,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,confidence,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,expression_dependencies,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies,expr_1,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,expression_text,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,referenced_assays,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,referenced_coldata,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,referenced_rowdata,H5I_GROUP,,
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,scope,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,uses_assays,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,uses_coldata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2025/expression_dependencies/expr_1,uses_rowdata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,scope,H5I_DATASET,STRING,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,targets_assays,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,targets_coldata,H5I_DATASET,ENUM,( 0 )
+/uns/latest_filter_scope_report__HCA_2025,targets_rowdata,H5I_DATASET,ENUM,( 0 )
+/,var,H5I_GROUP,,
+/var,_index,H5I_DATASET,STRING,14063
+/,varm,H5I_GROUP,,
+/,varp,H5I_GROUP,,

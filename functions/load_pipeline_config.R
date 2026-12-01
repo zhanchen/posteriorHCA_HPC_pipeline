@@ -1,0 +1,208 @@
+# Load YAML pipeline config and resolve portable paths.
+# Used by batch_run.R and dynamic_tar_script.R.
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
+pipeline_script_dir <- function() {
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) == 1L) {
+    return(dirname(normalizePath(sub("^--file=", "", file_arg), mustWork = FALSE)))
+  }
+  if (sys.nframe() > 0L) {
+    for (i in seq_len(sys.nframe())) {
+      f <- sys.frame(i)$ofile
+      if (!is.null(f)) {
+        return(dirname(normalizePath(f, mustWork = FALSE)))
+      }
+    }
+  }
+  normalizePath(".", winslash = "/", mustWork = FALSE)
+}
+
+default_pipeline_root <- function() {
+  env <- Sys.getenv("POSTERIOR_HCA_PIPELINE_ROOT", unset = "")
+  if (nzchar(env)) {
+    return(normalizePath(env, winslash = "/", mustWork = FALSE))
+  }
+  # Prefer repository root (parent of functions/ when this file is sourced).
+  here <- pipeline_script_dir()
+  if (basename(here) == "functions") {
+    return(normalizePath(dirname(here), winslash = "/", mustWork = FALSE))
+  }
+  if (file.exists(file.path(here, "dynamic_tar_script.R"))) {
+    return(normalizePath(here, winslash = "/", mustWork = FALSE))
+  }
+  normalizePath(".", winslash = "/", mustWork = FALSE)
+}
+
+require_yaml <- function() {
+  if (!requireNamespace("yaml", quietly = TRUE)) {
+    stop(
+      "Package 'yaml' is required to load pipeline config. ",
+      "Install with install.packages('yaml').",
+      call. = FALSE
+    )
+  }
+}
+
+is_placeholder <- function(x) {
+  if (is.null(x) || length(x) == 0L) return(TRUE)
+  if (!is.character(x)) return(FALSE)
+  grepl("^<.*>$", x) || identical(x, "TODO") || !nzchar(x)
+}
+
+load_pipeline_config <- function(config_path, validate = TRUE) {
+  require_yaml()
+  config_path <- normalizePath(config_path, winslash = "/", mustWork = TRUE)
+  raw <- yaml::read_yaml(config_path)
+
+  pipeline_root <- raw$pipeline_root %||% default_pipeline_root()
+  if (is_placeholder(pipeline_root)) {
+    pipeline_root <- default_pipeline_root()
+  }
+  pipeline_root <- normalizePath(pipeline_root, winslash = "/", mustWork = FALSE)
+
+  fun_dir <- file.path(pipeline_root, "functions")
+  resolve_helper <- function(name) {
+    p <- file.path(fun_dir, name)
+    normalizePath(p, winslash = "/", mustWork = FALSE)
+  }
+
+  cfg <- list(
+    config_path = config_path,
+    site = raw$site %||% NA_character_,
+    pipeline_root = pipeline_root,
+    input_h5ad = raw$input$h5ad %||% raw$input_h5ad,
+    output_root = raw$output$root %||% raw$output_root,
+    version_prefix = raw$output$version_prefix %||% "V2",
+    store_name = raw$targets$store_name %||% "_targets",
+    tar_cue_mode = raw$targets$cue_mode %||% "never",
+    use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
+    slurm_account = raw$slurm$account %||% NA_character_,
+    slurm_partition = raw$slurm$partition %||% NULL,
+    slurm_extra_script_lines = raw$slurm$extra_script_lines %||% character(),
+    controllers = raw$controllers %||% list(),
+    watchdog = raw$watchdog %||% list(
+      idle_minutes = 120,
+      poll_seconds = 600,
+      max_restarts = 3
+    ),
+    manifest_path = {
+      mp <- raw$manifest %||% file.path(pipeline_root, "config", "cell_type_manifest.csv")
+      if (!grepl("^/", mp) && !grepl("^[A-Za-z]:", mp)) {
+        mp <- file.path(pipeline_root, mp)
+      }
+      mp
+    },
+    helpers = list(
+      edit_covariates = resolve_helper("edit_covariates.R"),
+      remove_unwanted_effect = resolve_helper("remove_unwanted_effect.R"),
+      get_adjusted_matrix = resolve_helper("get_adjusted_matrix.R"),
+      fit_to_age_monotonic_changes = resolve_helper("fit_to_age_monotonic_changes.R"),
+      fit_to_sex_differ_at_decades = resolve_helper("fit_to_sex_differ_at_decades.R"),
+      watchdog_tar_make = resolve_helper("watchdog_tar_make.R")
+    ),
+    r_env = raw$r_env %||% list(),
+    notes = raw$notes %||% character(),
+    raw = raw
+  )
+
+  if (isTRUE(validate)) {
+    validate_pipeline_config(cfg, strict_paths = FALSE)
+  }
+  cfg
+}
+
+validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
+  problems <- character()
+  warnings <- character()
+
+  if (is_placeholder(cfg$input_h5ad)) {
+    problems <- c(problems, "input.h5ad is a placeholder or missing")
+  } else if (!file.exists(cfg$input_h5ad)) {
+    msg <- paste0("input.h5ad not found: ", cfg$input_h5ad)
+    if (strict_paths) problems <- c(problems, msg) else warnings <- c(warnings, msg)
+  }
+
+  if (is_placeholder(cfg$output_root)) {
+    problems <- c(problems, "output.root is a placeholder or missing")
+  }
+
+  if (isTRUE(cfg$use_crew) && is_placeholder(cfg$slurm_account)) {
+    problems <- c(problems, "slurm.account is required when targets.use_crew is true")
+  }
+
+  for (nm in names(cfg$helpers)) {
+    if (!file.exists(cfg$helpers[[nm]])) {
+      warnings <- c(warnings, paste0("helper missing: ", cfg$helpers[[nm]]))
+    }
+  }
+
+  if (!file.exists(cfg$pipeline_root)) {
+    warnings <- c(warnings, paste0("pipeline_root not found: ", cfg$pipeline_root))
+  }
+
+  list(ok = length(problems) == 0L, problems = problems, warnings = warnings)
+}
+
+cell_type_output_dir <- function(cfg, cell_type) {
+  storage <- make.names(cell_type)
+  file.path(
+    cfg$output_root,
+    paste0(cfg$version_prefix, "_", storage)
+  )
+}
+
+slurm_script_lines <- function(cfg) {
+  lines <- character()
+  if (!is_placeholder(cfg$slurm_account)) {
+    lines <- c(lines, paste0("#SBATCH -A ", cfg$slurm_account))
+  }
+  if (!is.null(cfg$slurm_partition) && !is_placeholder(cfg$slurm_partition)) {
+    lines <- c(lines, paste0("#SBATCH -p ", cfg$slurm_partition))
+  }
+  extra <- cfg$slurm_extra_script_lines %||% character()
+  if (length(extra)) {
+    lines <- c(lines, as.character(extra))
+  }
+  if (!length(lines)) {
+    lines <- "#SBATCH -A <ACCOUNT>"
+  }
+  paste(lines, collapse = "\n")
+}
+
+controller_defaults <- function() {
+  list(
+    elastic_mini = list(
+      workers = 500L, tasks_max = 200L, seconds_idle = 600, seconds_interval = 10,
+      crashes_max = 7L, memory_gigabytes_required = c(20, 40, 80, 160),
+      cpus_per_task = 1L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
+    ),
+    elastic_multi_cores = list(
+      workers = 256L, tasks_max = 25L, seconds_idle = 300, seconds_interval = 10,
+      crashes_max = 7L, memory_gigabytes_required = c(20, 40, 80, 160),
+      cpus_per_task = 8L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
+    ),
+    elastic_big_mem = list(
+      workers = 150L, tasks_max = 20L, seconds_idle = 30, seconds_interval = 10,
+      crashes_max = 5L, memory_gigabytes_required = c(80, 160),
+      cpus_per_task = 2L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
+    ),
+    elastic_big_30_cores = list(
+      workers = 150L, tasks_max = 20L, seconds_idle = 30, seconds_interval = 10,
+      crashes_max = 5L, memory_gigabytes_required = c(160, 200, 400),
+      cpus_per_task = 30L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
+    )
+  )
+}
+
+merge_controller <- function(name, override = NULL) {
+  base <- controller_defaults()[[name]]
+  if (is.null(base)) stop("Unknown controller: ", name, call. = FALSE)
+  if (is.null(override)) return(base)
+  for (nm in names(override)) {
+    base[[nm]] <- override[[nm]]
+  }
+  base
+}

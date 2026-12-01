@@ -1,0 +1,88 @@
+# Setonix / Pawsey — configuration TEMPLATE (Phase 1)
+# Values marked <PLACEHOLDER> are undocumented here and must be filled by the
+# deploying user from Pawsey project documentation. Do not invent account,
+# filesystem, or partition names.
+
+site: pawsey
+pipeline_root: <PLACEHOLDER_PIPELINE_ROOT>
+
+input:
+  h5ad: <PLACEHOLDER_INPUT_H5AD>
+
+output:
+  root: <PLACEHOLDER_OUTPUT_ROOT>
+  version_prefix: V2
+
+manifest: config/cell_type_manifest.csv
+
+slurm:
+  account: <PLACEHOLDER_SLURM_ACCOUNT>
+  # Prefer workflow nodes for coordination; compute via crew workers.
+  partition: <PLACEHOLDER_PARTITION>
+  extra_script_lines:
+    - "#SBATCH --export=ALL"
+    # Add Pawsey-specific module/env lines only after they are confirmed, e.g.:
+    # - "module load <PLACEHOLDER_R_MODULE>"
+
+targets:
+  use_crew: true
+  store_name: _targets
+  cue_mode: never
+
+watchdog:
+  idle_minutes: 120
+  poll_seconds: 600
+  max_restarts: 3
+
+# Same controller names as Phoenix; resource numbers below are COPIED from
+# Phoenix as a starting point only and MUST be reviewed against Setonix
+# queue/CPU limits before production use.
+controllers:
+  elastic_mini:
+    workers: 500
+    tasks_max: 200
+    seconds_idle: 600
+    seconds_interval: 10
+    crashes_max: 7
+    memory_gigabytes_required: [20, 40, 80, 160]
+    cpus_per_task: 1
+    time_minutes: [240, 240, 240, 240, 1440, 1440]
+  elastic_multi_cores:
+    workers: 256
+    tasks_max: 25
+    seconds_idle: 300
+    seconds_interval: 10
+    crashes_max: 7
+    memory_gigabytes_required: [20, 40, 80, 160]
+    cpus_per_task: 8
+    time_minutes: [240, 240, 240, 240, 1440, 1440]
+  elastic_big_mem:
+    workers: 150
+    tasks_max: 20
+    seconds_idle: 30
+    seconds_interval: 10
+    crashes_max: 5
+    memory_gigabytes_required: [80, 160]
+    cpus_per_task: 2
+    time_minutes: [240, 240, 240, 240, 1440, 1440]
+  elastic_big_30_cores:
+    workers: 150
+    tasks_max: 20
+    seconds_idle: 30
+    seconds_interval: 10
+    crashes_max: 5
+    memory_gigabytes_required: [160, 200, 400]
+    cpus_per_task: 30
+    time_minutes: [240, 240, 240, 240, 1440, 1440]
+
+r_env:
+  activate: <PLACEHOLDER_R_ACTIVATION>
+  cmdstan_path: <PLACEHOLDER_CMDSTAN_PATH>
+  notes: >
+    Pawsey runtime validation is PENDING. Prefer workflow nodes for the
+    targets master / coordinator. Compute workers must not require internet.
+
+notes:
+  - This file is a template only. Filling placeholders is required before any Setonix run.
+  - Do not claim Pawsey runtime compatibility until tested on Setonix.
+  - Gadi (PBS) is out of scope for Phase 1.

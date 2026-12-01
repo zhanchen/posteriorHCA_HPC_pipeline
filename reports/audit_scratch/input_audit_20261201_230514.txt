@@ -1,0 +1,122 @@
+exists: TRUE
+size_bytes: 13744124277 
+size_GB: 13.74 
+mtime: 2026-09-17 16:41:42.845814 
+sha256: SKIPPED (pass --checksum on a compute node)
+n_h5_objects: 72 
+n_layer_objects: 0 
+ISSUE: /layers is empty — no gene_presence (or other) assay layer in H5AD.
+  zellkonverter maps X -> assay 'counts'. Missing-vs-zero gene status is NOT distinguishable.
+  Merge report kept gene intersection only; cross-atlas gene absence already dropped.
+X_dim: 14063 x 303136 
+X_dclass: FLOAT 
+n_obs: 303136 
+n_genes: 14063 
+gene_ENSG: 14063 
+gene_suffix_X: 0 
+assay_names_expected_via_zellkonverter: counts (from X); layers empty
+
+--- atlas counts ---
+# A tibble: 2 × 2
+  atlas_id            n
+  <chr>           <int>
+1 hca_2024/0.5.0 218293
+2 hca_2025/0.2.0  84843
+
+--- covariate missingness (model-relevant) ---
+                 sample_id                   donor_id 
+                         0                          0 
+                dataset_id                     tissue 
+                         0                         82 
+                       sex    self_reported_ethnicity 
+                         0                         82 
+                     assay                    disease 
+                        82                         82 
+                  age_days cell_type_unified_ensemble 
+                      8285                          0 
+
+--- biological duplication HCA2024 vs 2025 ---
+overlapping sample_id across atlases: 0 
+overlapping dataset_id+donor_id across atlases: 0 
+
+--- cell_type_unified_ensemble (candidate L3) ---
+# A tibble: 62 × 3
+   cell_type_unified_ensemble is_immune     n
+   <chr>                      <chr>     <int>
+ 1 neuron                     FALSE     26720
+ 2 endothelial                FALSE     20871
+ 3 glial                      FALSE     20675
+ 4 immune                     FALSE      8684
+ 5 secretory                  FALSE      8004
+ 6 stromal                    FALSE      7838
+ 7 cd14 mono                  TRUE       7374
+ 8 nk                         TRUE       7209
+ 9 progenitor                 FALSE      6987
+10 cd8 tem                    TRUE       6617
+11 t cd4                      TRUE       6590
+12 monocytic                  TRUE       6488
+13 t                          TRUE       6483
+14 cdc                        TRUE       6454
+15 cytotoxic                  TRUE       6239
+16 cd8 tcm                    TRUE       6197
+17 treg                       TRUE       6172
+18 b memory                   TRUE       5962
+19 cd4 th1/th17 em            TRUE       5840
+20 epithelial                 FALSE      5647
+21 b naive                    TRUE       5543
+22 t cd8                      TRUE       5490
+23 b                          TRUE       5474
+24 cd4 th1 em                 TRUE       5379
+25 plasma                     TRUE       5190
+26 muscle                     FALSE      5119
+27 cd4 naive                  TRUE       5007
+28 cd4 tcm                    TRUE       4993
+29 cd16 mono                  TRUE       4894
+30 other                      FALSE      4832
+31 cd4 th17 em                TRUE       4755
+32 tgd                        TRUE       4612
+33 Unknown                    TRUE       4353
+34 endocrine                  FALSE      4306
+35 cd8 naive                  TRUE       4266
+36 cd4 tem                    TRUE       4202
+37 pericyte                   FALSE      4130
+38 cd4 th2 em                 TRUE       4118
+39 pdc                        TRUE       4116
+40 macrophage                 TRUE       3751
+41 mait                       TRUE       3736
+42 cd4 fh em                  TRUE       3477
+43 non immune                 TRUE       2503
+44 ilc                        TRUE       2398
+45 mast                       TRUE       2187
+46 erythrocyte                TRUE       2085
+47 blood                      FALSE      1361
+48 mesothelial                FALSE      1020
+49 granulocyte                TRUE        999
+50 fat                        FALSE       965
+51 dc                         TRUE        908
+52 nkt                        TRUE        850
+53 renal                      FALSE       753
+54 liver                      FALSE       503
+55 epidermal                  FALSE       498
+56 sensory                    FALSE       482
+57 pneumocyte                 FALSE       465
+58 myoepithelial              FALSE       180
+59 cartilage                  FALSE       102
+60 bone                       FALSE        37
+61 reproductive               FALSE        28
+62 lens                       FALSE        18
+
+immune_tree leaves: 29 
+leaves in data: 29 
+leaves missing from data:  
+NOTE: cell_type_unified_ensemble matches published L3 labels for modelled types;  parent aggregates (t, b, monocytic, dc, cytotoxic, ...) also present.
+
+--- is_immune consistency issues (flag for scientific review) ---
+# A tibble: 3 × 3
+  cell_type_unified_ensemble is_immune     n
+  <chr>                      <chr>     <int>
+1 immune                     FALSE      8684
+2 Unknown                    TRUE       4353
+3 non immune                 TRUE       2503
+
+Audit finished. Report: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/reports/audit_scratch/input_audit_20261201_230514.txt 

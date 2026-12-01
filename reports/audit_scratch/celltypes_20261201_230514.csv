@@ -1,0 +1,63 @@
+cell_type_unified_ensemble,is_immune,n
+neuron,FALSE,26720
+endothelial,FALSE,20871
+glial,FALSE,20675
+immune,FALSE,8684
+secretory,FALSE,8004
+stromal,FALSE,7838
+cd14 mono,TRUE,7374
+nk,TRUE,7209
+progenitor,FALSE,6987
+cd8 tem,TRUE,6617
+t cd4,TRUE,6590
+monocytic,TRUE,6488
+t,TRUE,6483
+cdc,TRUE,6454
+cytotoxic,TRUE,6239
+cd8 tcm,TRUE,6197
+treg,TRUE,6172
+b memory,TRUE,5962
+cd4 th1/th17 em,TRUE,5840
+epithelial,FALSE,5647
+b naive,TRUE,5543
+t cd8,TRUE,5490
+b,TRUE,5474
+cd4 th1 em,TRUE,5379
+plasma,TRUE,5190
+muscle,FALSE,5119
+cd4 naive,TRUE,5007
+cd4 tcm,TRUE,4993
+cd16 mono,TRUE,4894
+other,FALSE,4832
+cd4 th17 em,TRUE,4755
+tgd,TRUE,4612
+Unknown,TRUE,4353
+endocrine,FALSE,4306
+cd8 naive,TRUE,4266
+cd4 tem,TRUE,4202
+pericyte,FALSE,4130
+cd4 th2 em,TRUE,4118
+pdc,TRUE,4116
+macrophage,TRUE,3751
+mait,TRUE,3736
+cd4 fh em,TRUE,3477
+non immune,TRUE,2503
+ilc,TRUE,2398
+mast,TRUE,2187
+erythrocyte,TRUE,2085
+blood,FALSE,1361
+mesothelial,FALSE,1020
+granulocyte,TRUE,999
+fat,FALSE,965
+dc,TRUE,908
+nkt,TRUE,850
+renal,FALSE,753
+liver,FALSE,503
+epidermal,FALSE,498
+sensory,FALSE,482
+pneumocyte,FALSE,465
+myoepithelial,FALSE,180
+cartilage,FALSE,102
+bone,FALSE,37
+reproductive,FALSE,28
+lens,FALSE,18
