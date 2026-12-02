@@ -1,64 +1,45 @@
-# Platform-independent environment requirements (Phase 2A)
+# Platform-independent environment requirements (Phase 2B)
 
-This document is the contract another agent should use to recreate a compatible
-scientific stack on a different HPC system.
+## Source pins
 
-## Source pins (development packages)
-
-| Package | Required | Proposed / source | Validated? |
-|---------|----------|-------------------|------------|
-| **brmDE** | R API of 0.1.3 | GitHub `stemangiola/brmDE` @ `492fc89c7c13f15e6cd02ac54a3377d0eded327b` (local checkout `/home/a1237163/lab/chen/brmDE`) | **Untested on Phoenix for this campaign** |
-| tidytargets | ≥ 0.0.13 | Remotes: `stemangiola/tidytargets` | Untested |
-| tidybulk | ≥ 2.3.4 | Remotes pin `stemangiola/tidybulk@979b92dd68` (brmDE DESCRIPTION) | Installed 2.3.4 under R 4.5.3 `use_R_env` |
-| tidySummarizedExperiment | current remotes | `stemangiola/tidySummarizedExperiment` | Present under `use_R_env` |
+| Package | Required | Proposed / source | Phoenix 2B status |
+|---------|----------|-------------------|-------------------|
+| **brmDE** | 0.1.3 API | GitHub / local `@ 492fc89` | Install into isolated R46 lib (complete before 2C) |
+| tidytargets | ≥ 0.0.13 | `stemangiola/tidytargets` | Untested on R 4.6 |
+| tidybulk | ≥ 2.3.4 | `@979b92dd68` | Untested on R 4.6 |
+| tidySummarizedExperiment | remotes | `stemangiola/tidySummarizedExperiment` | Untested on R 4.6 |
 
 ## Language / core
 
 | Component | Minimum | Notes |
 |-----------|---------|-------|
-| R | **≥ 4.6.0** | Hard Depends of brmDE 0.1.3. Phoenix `use_R_env` is currently **4.5.3** → blocker. |
-| CmdStan | compatible with cmdstanr | Phoenix has cmdstan-2.39.0 under `/hpcfs/users/a1237163/R/.cmdstan/` |
-| cmdstanr | ≥ 0.9 | Backend for brms |
-| Compilers | C++17-capable GCC/Clang | Needed for CmdStan / package builds |
+| R | **≥ 4.6.0** | Hard Depends of brmDE 0.1.3 |
+| CmdStan | cmdstanr-compatible | Phoenix has 2.39.0 |
+| Compilers | C++17 | Prefer conda env compilers; avoid production `~/.R/Makevars` |
 
-## Modelling / workflow packages
+## Phoenix established (partial)
 
-| Package | Role | Notes |
-|---------|------|-------|
-| brms | Bayesian regression | Required |
-| targets / tarchetypes | Pipeline | Required |
-| crew / crew.cluster | Slurm workers | GLIBC/`nanonext` sensitive on old login nodes |
-| callr | Watchdog child process | Required |
-| qs / qs2 | targets format | Pipeline uses `format = "qs"` |
-| zellkonverter | H5AD → SE | HDF5-backed reads |
-| SummarizedExperiment / HDF5Array / DelayedArray | Assay storage | Do not realise full matrix on login nodes |
-| edgeR / limma | Dispersion prior (optional) | Suggests of brmDE; required if `use_dispersion_prior: true` |
-| tidyverse / yaml / cli / glue | Orchestration | Required |
+| Item | Value | Verified? |
+|------|-------|-----------|
+| Conda env | `~/miniconda3/envs/R46_brmDE` | Yes — R 4.6.2 |
+| Activation | `scripts/env/activate_R46_phoenix.sh` | Yes (loads campaign `R_ENVIRON_USER`) |
+| Isolated libs | `.../HPC_posterior/RLibs_R46_brmDE` (group FS) | Writable |
+| Production `use_R_env` | R 4.5.3 | **Insufficient** — do not use |
 
-## Installation sketch (generic)
+## Installation sketch
 
 ```bash
-# After activating an R >= 4.6 environment with compilers:
-Rscript -e 'install.packages("pak")'
-Rscript -e 'pak::pak(c(
-  "stan-dev/cmdstanr",
-  "stemangiola/tidytargets",
-  "stemangiola/tidybulk@979b92dd68",
-  "stemangiola/tidySummarizedExperiment",
-  "stemangiola/brmDE"
-))'
-# Bioconductor deps
-Rscript -e 'BiocManager::install(c(
-  "SummarizedExperiment","HDF5Array","DelayedArray",
-  "zellkonverter","edgeR","limma"
-))'
+bash scripts/env/setup_R46_phoenix.sh   # creates conda env if missing
+source scripts/env/activate_R46_phoenix.sh
+export R_MAKEVARS_USER=/dev/null
+Rscript --vanilla -e 'remotes::install_local("/path/to/brmDE@492fc89", lib=Sys.getenv("R_LIBS_USER"), dependencies=TRUE)'
 ```
 
-Record exact versions after install into `package_versions.csv`.
+Record versions after successful load into `package_versions.csv`.
 
 ## Distinctions
 
-- **Minimum required** — versions that must be met for the Phase 2A code to load.
-- **Currently installed (Phoenix `use_R_env`)** — see `package_versions.csv` (R 4.5.3 stack; **not** sufficient for brmDE 0.1.3).
-- **Proposed** — R ≥ 4.6 env + brmDE @ `492fc89`.
-- **Validated** — none yet for the V2A campaign (this phase forbids runtime fitting).
+- **Minimum required** — must load for Phase 2C.
+- **Currently installed (`use_R_env`)** — R 4.5.3 snapshot (legacy).
+- **Proposed / partial** — R 4.6.2 conda env + group RLibs.
+- **Validated for V2A sampling** — none yet.

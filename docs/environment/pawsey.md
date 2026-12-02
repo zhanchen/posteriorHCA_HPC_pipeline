@@ -1,42 +1,31 @@
-# Setonix (Pawsey) preliminary checklist (Phase 2A)
+# Setonix (Pawsey) preliminary checklist (Phase 2B)
 
-Do **not** invent account IDs, project codes, module names, or filesystem roots. Fill these only after Pawsey onboarding.
+Do **not** invent account IDs, project codes, module names, or filesystem roots.
 
-## Transferable from Phoenix requirements
+## Transferable from Phoenix Phase 2B
 
-- Same R / package pin list (`requirements.md`, `package_versions.csv`).
-- Same brmDE commit (`492fc89`) and model formulas.
-- Same CmdStan major line once a compatible binary is built on Setonix.
-- Same campaign layout: independent `NEW_CELL_TYPE_V2A/V2A_<ct>/_targets` stores; never reuse Phoenix stores.
-- Same CLI: `Rscript batch_run.R --config config/pawsey.yml --cell-type <ct>`.
+- Same package pins (`requirements.md`); brmDE `@ 492fc89`.
+- Same activation pattern: dedicated R≥4.6 env + campaign `R_ENVIRON_USER` (do not rely on a login `~/.Renviron`).
+- Same model formulas, pilot CLI, `fitting_cores` ≤ Slurm `cpus_per_task`.
+- Offline disease CSV under `config/resources/`.
+- Separate pilot vs production campaign directories.
 
-## Platform-specific items to resolve on Setonix
+## Phoenix lessons to apply
+
+1. Prefer project/group filesystem for R libraries if home quotas are tight.
+2. Isolate compilers from any legacy `Makevars` (`R_MAKEVARS_USER=/dev/null` or campaign Makevars).
+3. Workers need the **same R binary** (container or module) — not only `R_LIBS_USER`.
+4. Start with small crew worker counts for pilots.
+
+## Platform-specific TBD on Setonix
 
 | Topic | Status |
 |-------|--------|
-| R ≥ 4.6 (module, Spack, or container) | TBD |
-| Compiler / OpenBLAS / OpenMP modules | TBD |
-| User or project R library path | TBD |
-| CmdStan install + `CMDSTAN` | TBD |
-| Container (if used) + bind mounts for `/scratch`, `/group`, `/home` | TBD |
-| Input H5AD path under Pawsey filesystem | TBD — update `config/pawsey.yml` |
-| Output root for `NEW_CELL_TYPE_V2A` | TBD |
-| Slurm account / partition / QOS | TBD — do not copy Phoenix `saigencir003` |
-| Workflow-node vs compute-node restrictions | TBD |
-| Crew worker script_lines / env inheritance | TBD |
-| External network on login vs compute | TBD |
-| GLIBC / nanonext binary compatibility | Retest on Setonix |
+| R ≥ 4.6 module / Spack / container | TBD |
+| Project R library path | TBD |
+| CmdStan build | TBD |
+| Slurm account / partition | TBD |
+| Input H5AD path | Update `config/pawsey.yml` |
+| Network on login vs compute | TBD |
 
-## Explicitly out of scope for Phase 2A
-
-- Installing or testing the stack on Pawsey.
-- Gadi / PBS integration.
-- Cross-HPC failover or GitHub task coordination.
-
-## Suggested first actions when authorised
-
-1. Confirm R ≥ 4.6 and install pinned packages from `requirements.md`.
-2. Build or locate CmdStan; set `CMDSTAN`.
-3. Copy or stage the v2 H5AD; set `paths.hdf5_abs` in `config/pawsey.yml`.
-4. Smoke-test package load + `cmdstanr::cmdstan_version()` on a compute node.
-5. Run the Phase 2B staged validation plan on a single cell type.
+Out of scope for Phase 2B: install/test on Pawsey; Gadi/PBS.

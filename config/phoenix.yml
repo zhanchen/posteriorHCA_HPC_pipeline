@@ -1,5 +1,5 @@
-# Phoenix (University of Adelaide) — Phase 2A brmDE campaign
-# Review-only phase: do not launch production fits until group approval.
+# Phoenix (University of Adelaide) — Phase 2B campaign config
+# Do not launch production fits until Phase 2C approval after review.
 
 site: phoenix
 pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
@@ -15,6 +15,11 @@ output:
 
 manifest: config/cell_type_manifest.csv
 
+# Bounded pilots: use config/phoenix_pilot.yml (separate output root + small workers)
+pilot:
+  gene_limit: null
+  gene_list: null
+
 model:
   # Approved abundance/dispersion formulas live in functions/model_spec.R
   mcmc_profile: pilot          # pilot | production | legacy_like
@@ -22,6 +27,8 @@ model:
   offset_convention: legacy_reciprocal_multiplier
   # alternate (requires approval): log_effective_library_size
   coefficient_prior_scale: 1.4 # PROPOSED (~2 log2FC); brmDE default is 0.7
+  # Must not exceed elastic_multi_cores.cpus_per_task. Default matches chains=2.
+  fitting_cores: 2
   family: zero_inflated_negbinomial
 
 slurm:
@@ -58,7 +65,8 @@ controllers:
     seconds_interval: 10
     crashes_max: 7
     memory_gigabytes_required: [20, 40, 80, 160]
-    cpus_per_task: 8
+    # Align with model.fitting_cores (default 2). Pilot compare 2/4/8 later.
+    cpus_per_task: 2
     time_minutes: [240, 240, 240, 240, 1440, 1440]
   elastic_big_mem:
     workers: 150
@@ -80,13 +88,12 @@ controllers:
     time_minutes: [240, 240, 240, 240, 1440, 1440]
 
 r_env:
-  # Phase 2A requires R >= 4.6 for current brmDE source (0.1.3).
-  # Existing use_R_env is R 4.5.3 — see docs/environment/phoenix.md.
-  activate: "<PENDING_R46_ACTIVATION>"
+  # brmDE 0.1.3 requires R >= 4.6. use_R_env is R 4.5.3 (insufficient).
+  activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
   cmdstan_path: /hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
   notes: >
-    Do not use module load R. Prefer a dedicated R>=4.6 env or container.
-    Compute workers must inherit the same library paths offline.
+    Do not use module load R. Use scripts/env/activate_R46_phoenix.sh.
+    Workers must inherit the same conda env / R_LIBS via Slurm export.
 
 notes:
   - Campaign V2A is isolated from NEW_CELL_TYPE, Nectar/V1, and NEW_CELL_TYPE_V2.

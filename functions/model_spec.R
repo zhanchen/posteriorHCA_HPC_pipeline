@@ -33,17 +33,25 @@ formula_dispersion_design <- ~ 1 +
   ethnicity_groups:tissue_groups
 
 # ---------------------------------------------------------------------------
-# Prior configuration (PROPOSED — requires human approval before runtime)
+# Prior configuration (ACTIVE path documented — requires approval)
 # ---------------------------------------------------------------------------
-# Legacy used student_t(3, 0, 5) on b; brmDE default is 0.7 (~1 log2FC).
-# With tissue-specific FIXED effects (no hierarchical pooling), moderate
-# regularisation of coefficients is important. We propose 1.4 (~2 log2FC)
-# as a compromise between legacy breadth and brmDE's DE-scale default.
+# ACTIVE DEFAULT (`use_brmde_defaults = TRUE`, prior = NULL):
+#   brmDE::default_gene_priors() builds:
+#   - Intercept: student_t(3, location, 1.5) with location =
+#       log(mean(counts / exp(offset))) via stanvar (dynamic per gene)
+#   - class b: student_t(coefficient_prior_df, 0, coefficient_prior_scale)
+#       scale is the Stan Student-t *scale* parameter (not SD).
+#       For df=3, SD = scale * sqrt(3/1) = scale * sqrt(3).
+#   - shape Intercept: student_t(shape_prior_df, 0, scale) with scale chosen
+#       so the Student-t SD equals dispersion_prior_log_sd (or 1 if NULL)
+#   - Dataset sd / zi: whatever brms supplies when not overridden by the
+#       custom prior object (NOT set by build_explicit_priors in the active path)
 #
-# Intercept location is set dynamically by brmDE from
-# log(mean(counts/exp(offset))) when prior = NULL.
-# For custom priors below we still prefer prior = NULL so brmDE injects
-# dynamic intercept + shape scale stanvars, OR we build an explicit set.
+# INACTIVE unless use_brmde_defaults = FALSE:
+#   build_explicit_priors() — placeholder intercept location, explicit sd/zi.
+#
+# Pilot coefficient scale 1.4 (~2 log2FC) is reviewable, not production-final.
+# Planned sensitivity (Phase 2C+): 0.7, 1.4, 5 — do not run here.
 
 default_model_priors <- function(
     coefficient_prior_scale = 1.4,
@@ -66,22 +74,29 @@ default_model_priors <- function(
     sd_prior_scale = sd_prior_scale,
     zi_prior_a = zi_prior_a,
     zi_prior_b = zi_prior_b,
-    # status labels for the review report
     status = list(
-      intercept = "brmDE default (dynamic location) — PROPOSED retain",
+      path = if (isTRUE(use_brmde_defaults)) {
+        "ACTIVE: brmDE default_gene_priors (prior=NULL)"
+      } else {
+        "ACTIVE: build_explicit_priors (overrides brmDE defaults)"
+      },
+      intercept = "brmDE dynamic student_t(3, log(mean(y/e^o)), 1.5) when prior=NULL",
       b = paste0(
-        "PROPOSED student_t(", coefficient_prior_df, ", 0, ",
-        coefficient_prior_scale, ") — between legacy scale=5 and brmDE 0.7"
+        "ACTIVE student_t(", coefficient_prior_df, ", 0, scale=",
+        coefficient_prior_scale, ") via coefficient_prior_scale argument"
       ),
-      sd_dataset = paste0(
-        "PROPOSED explicit student_t(", sd_prior_df, ", 0, ",
-        sd_prior_scale, ") lb=0 (matches brms default; made explicit)"
-      ),
-      shape_intercept = "brmDE default student_t on log(shape) — PROPOSED retain",
-      zi = paste0(
-        "PROPOSED beta(", zi_prior_a, ", ", zi_prior_b,
-        ") — brms default; legacy left zi flat/unspecified in active prior"
-      )
+      sd_dataset = if (isTRUE(use_brmde_defaults)) {
+        "brms default for class sd (not overridden in active path)"
+      } else {
+        paste0("explicit student_t(", sd_prior_df, ", 0, ", sd_prior_scale, ") lb=0")
+      },
+      shape_intercept = "brmDE student_t on log(shape); scale from dispersion_prior_log_sd or 1",
+      zi = if (isTRUE(use_brmde_defaults)) {
+        "brms default for class zi (not overridden in active path)"
+      } else {
+        paste0("explicit beta(", zi_prior_a, ", ", zi_prior_b, ")")
+      },
+      inactive_custom = "build_explicit_priors() unused while use_brmde_defaults=TRUE"
     )
   )
 }
@@ -127,9 +142,14 @@ build_explicit_priors <- function(cfg = default_model_priors(use_brmde_defaults 
 # New fixed-effect model may need more sampling; pilot starts closer to legacy
 # walltime, production proposal uses brmDE-like draws.
 
-mcmc_settings <- function(profile = c("pilot", "production", "legacy_like")) {
+# fitting_cores must be >= chains. brmDE sets within-chain threads =
+# floor(cores / chains). Keep fitting_cores <= Slurm cpus_per_task.
+mcmc_settings <- function(
+    profile = c("pilot", "production", "legacy_like"),
+    fitting_cores = NULL
+) {
   profile <- match.arg(profile)
-  switch(
+  base <- switch(
     profile,
     pilot = list(
       chains = 2L,
@@ -140,7 +160,8 @@ mcmc_settings <- function(profile = c("pilot", "production", "legacy_like")) {
       sample_prior = "no",
       backend = "cmdstanr",
       refresh = 10L,
-      notes = "Pilot: legacy-like draw count; for single-gene / small pilots only"
+      fitting_cores = 2L,
+      notes = "Pilot: cores=chains=2 (no within-chain threading)"
     ),
     production = list(
       chains = 2L,
@@ -151,7 +172,8 @@ mcmc_settings <- function(profile = c("pilot", "production", "legacy_like")) {
       sample_prior = "no",
       backend = "cmdstanr",
       refresh = 25L,
-      notes = "PROPOSED production: more post-warmup draws; adapt_delta raised for FE model"
+      fitting_cores = 2L,
+      notes = "PROPOSED production draws; default cores=2 — raise only with matching Slurm CPUs"
     ),
     legacy_like = list(
       chains = 2L,
@@ -162,9 +184,22 @@ mcmc_settings <- function(profile = c("pilot", "production", "legacy_like")) {
       sample_prior = "no",
       backend = "cmdstanr",
       refresh = 10L,
+      fitting_cores = 2L,
       notes = "Match legacy iteration counts"
     )
   )
+  if (!is.null(fitting_cores)) {
+    base$fitting_cores <- as.integer(fitting_cores)
+  }
+  if (base$fitting_cores < base$chains) {
+    stop(
+      "fitting_cores (", base$fitting_cores, ") < chains (", base$chains,
+      "); would oversubscribe chain parallelism.",
+      call. = FALSE
+    )
+  }
+  base$threads_per_chain <- floor(base$fitting_cores / base$chains)
+  base
 }
 
 # ---------------------------------------------------------------------------
@@ -207,6 +242,53 @@ add_library_offsets <- function(se, convention = c("legacy_reciprocal_multiplier
   se
 }
 
+# Collapse tidybulk "___altered" names to single underscores so dispersion
+# estimation and abundance formulas share one naming convention.
+sanitize_se_colnames <- function(se) {
+  cd <- SummarizedExperiment::colData(se)
+  names(cd) <- gsub("_+", "_", names(cd))
+  SummarizedExperiment::colData(se) <- cd
+  rd <- SummarizedExperiment::rowData(se)
+  if (!is.null(rd) && ncol(rd)) {
+    names(rd) <- gsub("_+", "_", names(rd))
+    SummarizedExperiment::rowData(se) <- rd
+  }
+  se
+}
+
+#' Validate optional empirical dispersion prior columns before estimate_gene.
+#' Returns list(ok, mean_col, sd_col, message). Never claims success on failure.
+validate_dispersion_prior_rowdata <- function(se_one_gene) {
+  rd <- as.data.frame(SummarizedExperiment::rowData(se_one_gene))
+  need <- c("dispersion_prior_log_mean", "dispersion_prior_log_sd")
+  if (!all(need %in% colnames(rd))) {
+    return(list(
+      ok = FALSE, mean_col = NULL, sd_col = NULL,
+      message = paste("Missing rowData columns:", paste(setdiff(need, colnames(rd)), collapse = ", "))
+    ))
+  }
+  mu <- as.numeric(rd[["dispersion_prior_log_mean"]][[1]])
+  sdv <- as.numeric(rd[["dispersion_prior_log_sd"]][[1]])
+  if (!is.finite(mu) || mu <= 0) {
+    return(list(
+      ok = FALSE, mean_col = NULL, sd_col = NULL,
+      message = paste0("dispersion_prior_log_mean not finite/positive: ", mu)
+    ))
+  }
+  if (!is.finite(sdv) || sdv <= 0) {
+    return(list(
+      ok = FALSE, mean_col = NULL, sd_col = NULL,
+      message = paste0("dispersion_prior_log_sd not finite/positive: ", sdv)
+    ))
+  }
+  list(
+    ok = TRUE,
+    mean_col = "dispersion_prior_log_mean",
+    sd_col = "dispersion_prior_log_sd",
+    message = "dispersion prior columns validated"
+  )
+}
+
 # ---------------------------------------------------------------------------
 # Fit one gene via brmDE
 # ---------------------------------------------------------------------------
@@ -220,15 +302,18 @@ fit_gene_brmde <- function(
   feature <- rownames(se_one_gene)[[1]]
   disp_mean <- NULL
   disp_sd <- NULL
+  dispersion_prior_status <- "disabled"
   if (isTRUE(use_dispersion_prior)) {
-    rd <- SummarizedExperiment::rowData(se_one_gene)
-    if ("dispersion_prior_log_mean" %in% colnames(rd) &&
-        "dispersion_prior_log_sd" %in% colnames(rd)) {
-      disp_mean <- "dispersion_prior_log_mean"
-      disp_sd <- "dispersion_prior_log_sd"
+    chk <- validate_dispersion_prior_rowdata(se_one_gene)
+    if (isTRUE(chk$ok)) {
+      disp_mean <- chk$mean_col
+      disp_sd <- chk$sd_col
+      dispersion_prior_status <- "enabled_validated"
     } else {
+      dispersion_prior_status <- paste0("requested_but_unavailable: ", chk$message)
       warning(
-        "use_dispersion_prior=TRUE but rowData lacks dispersion prior columns; proceeding without.",
+        "use_dispersion_prior=TRUE but prior unavailable for ", feature, ": ",
+        chk$message, " — fitting WITHOUT empirical dispersion prior.",
         call. = FALSE
       )
     }
@@ -241,6 +326,7 @@ fit_gene_brmde <- function(
     offset_column = "offset",
     abundance = "counts",
     family = brms::zero_inflated_negbinomial(),
+    # Names already sanitised upstream; keep TRUE as a safety net
     sanitize_names = TRUE,
     feature = feature,
     chains = mcmc$chains,
@@ -248,6 +334,7 @@ fit_gene_brmde <- function(
     draws_sampling = mcmc$draws_sampling,
     sample_prior = mcmc$sample_prior,
     backend = mcmc$backend,
+    cores = mcmc$fitting_cores %||% mcmc$chains,
     dispersion_prior_log_mean = disp_mean,
     dispersion_prior_log_sd = disp_sd,
     coefficient_prior_scale = prior_cfg$coefficient_prior_scale,
@@ -261,10 +348,12 @@ fit_gene_brmde <- function(
   )
   if (!is.null(seed)) args$seed <- seed
 
-  # Use brmDE defaults (dynamic intercept) unless explicitly disabled
   if (!isTRUE(prior_cfg$use_brmde_defaults)) {
     args$prior <- build_explicit_priors(prior_cfg)
   }
 
-  do.call(brmDE::estimate_gene, args)
+  fit <- do.call(brmDE::estimate_gene, args)
+  attr(fit, "dispersion_prior_status") <- dispersion_prior_status
+  attr(fit, "fitting_cores") <- args$cores
+  fit
 }

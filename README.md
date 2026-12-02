@@ -1,12 +1,15 @@
-# posteriorHCA HPC pipeline (Phase 2A — brmDE integration)
+# posteriorHCA HPC pipeline (Phase 2B — review corrections + runtime prep)
 
-Targets-based gene-expression modelling for posteriorHCA. Phase 2A integrates
-[`brmDE`](https://github.com/stemangiola/brmDE) (`492fc89`), implements the
-agreed tissue fixed-effects ZINB specification, and prepares Phoenix/Pawsey
-environment documentation. **No production Bayesian fitting in this phase —
-await internal human review** (`reports/phase_02a_brmde_integration.md`).
+Targets-based gene-expression modelling for posteriorHCA with
+[`brmDE`](https://github.com/stemangiola/brmDE) (`492fc89`) and the agreed
+tissue fixed-effects ZINB specification.
 
-Phase 1 baseline: commit `2c9a998`.
+**Phase 2B** corrects contrast/adjustment review findings, syncs
+`edit_covariates`, and prepares an isolated Phoenix R≥4.6 environment.
+**No MCMC / Slurm / production fits until review** —
+see `reports/phase_02b_review_and_runtime_preparation.md`.
+
+Baselines: Phase 1 `2c9a998` · Phase 2A `e5deaed`.
 
 ## Layout
 
@@ -88,14 +91,18 @@ Dispersion: `shape ~ 1`. Family: ZINB. Explicit settings live in
 
 See `docs/input_contract.md` and `docs/environment/`.
 
-## Environment
+## Environment (Phoenix)
 
-- **Blocker:** brmDE 0.1.3 requires **R ≥ 4.6**; current `use_R_env` is R 4.5.3.
-- Docs: `docs/environment/requirements.md`, `phoenix.md`, `pawsey.md`, `package_versions.csv`.
-- Login-node `crew`/`nanonext` GLIBC issues remain; prefer compute/workflow master.
-- Do **not** `module load R` on Phoenix; do not modify shared production libraries in this phase.
+```bash
+source scripts/env/activate_R46_phoenix.sh   # R 4.6.2 conda env; ignores ~/.Renviron
+```
 
-## Review report
+- Do **not** use production `use_R_env` (R 4.5.3) for this campaign.
+- Do **not** `module load R`.
+- Docs: `docs/environment/`, pilot plan `docs/phase2c_runtime_plan.md`.
+- Bounded pilot config: `config/phoenix_pilot.yml`.
 
-Internal review deliverable: [`reports/phase_02a_brmde_integration.md`](reports/phase_02a_brmde_integration.md).
-Runtime validation starts only after checklist approval.
+## Review reports
+
+- Phase 2A: `reports/phase_02a_brmde_integration.md`
+- Phase 2B: `reports/phase_02b_review_and_runtime_preparation.md`

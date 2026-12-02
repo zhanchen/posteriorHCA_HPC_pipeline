@@ -92,7 +92,13 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
       mcmc_profile = raw$model$mcmc_profile %||% "pilot",
       use_dispersion_prior = isTRUE(raw$model$use_dispersion_prior %||% FALSE),
       offset_convention = raw$model$offset_convention %||% "legacy_reciprocal_multiplier",
-      coefficient_prior_scale = raw$model$coefficient_prior_scale %||% 1.4
+      coefficient_prior_scale = raw$model$coefficient_prior_scale %||% 1.4,
+      fitting_cores = as.integer(raw$model$fitting_cores %||% 2L)
+    ),
+    pilot = list(
+      gene_limit = raw$pilot$gene_limit %||% NULL,
+      gene_list = raw$pilot$gene_list %||% NULL,
+      cell_type = raw$pilot$cell_type %||% NULL
     ),
     manifest_path = {
       mp <- raw$manifest %||% file.path(pipeline_root, "config", "cell_type_manifest.csv")

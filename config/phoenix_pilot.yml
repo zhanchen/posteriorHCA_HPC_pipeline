@@ -1,0 +1,94 @@
+# Phoenix bounded pilot (Phase 2B preparation / Phase 2C execution)
+# Separate campaign root from production V2A. Do not run until Phase 2C approval.
+
+site: phoenix
+pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+input:
+  h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+
+output:
+  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT
+  version_prefix: V2A_PILOT
+
+manifest: config/cell_type_manifest.csv
+
+pilot:
+  cell_type: plasma
+  # Explicit gene list preferred; gene_limit is a hard cap after the list filter
+  gene_list: []
+  gene_limit: 5
+
+model:
+  mcmc_profile: pilot
+  use_dispersion_prior: false
+  offset_convention: legacy_reciprocal_multiplier
+  coefficient_prior_scale: 1.4
+  # Must be <= controllers.elastic_multi_cores.cpus_per_task
+  # brmDE: cores = fitting_cores; threads_per_chain = floor(cores / chains)
+  fitting_cores: 2
+  family: zero_inflated_negbinomial
+
+slurm:
+  account: saigencir003
+  partition: null
+  extra_script_lines: []
+
+targets:
+  use_crew: true
+  store_name: _targets
+  cue_mode: never
+
+watchdog:
+  idle_minutes: 60
+  poll_seconds: 120
+  max_restarts: 2
+
+# Small workers only — cannot accidentally use production-scale fleets
+controllers:
+  elastic_mini:
+    workers: 4
+    tasks_max: 20
+    seconds_idle: 300
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [20, 40]
+    cpus_per_task: 1
+    time_minutes: [120, 240]
+  elastic_multi_cores:
+    workers: 4
+    tasks_max: 5
+    seconds_idle: 300
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [20, 40]
+    cpus_per_task: 2   # matches model.fitting_cores
+    time_minutes: [240, 480]
+  elastic_big_mem:
+    workers: 2
+    tasks_max: 5
+    seconds_idle: 120
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [80]
+    cpus_per_task: 2
+    time_minutes: [240, 480]
+  elastic_big_30_cores:
+    workers: 0
+    tasks_max: 1
+    seconds_idle: 30
+    seconds_interval: 10
+    crashes_max: 1
+    memory_gigabytes_required: [160]
+    cpus_per_task: 2
+    time_minutes: [60]
+
+r_env:
+  activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+  cmdstan_path: /hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
+  notes: >
+    Pilot uses dedicated R>=4.6 env. Master on compute/workflow node.
+
+notes:
+  - Pilot stores under NEW_CELL_TYPE_V2A_PILOT only.
+  - gene_limit / gene_list prevent transcriptome-wide expansion.

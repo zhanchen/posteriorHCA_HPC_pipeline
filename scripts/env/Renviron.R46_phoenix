@@ -1,0 +1,11 @@
+# Campaign-specific Renviron for Phase 2B R46_brmDE (loaded via R_ENVIRON_USER).
+# Replaces ~/.Renviron for this activation so production R_LIBS_USER / R_env
+# compilers are not inherited. Home-disk quota is near limit — use group FS.
+
+R_LIBS_USER=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+R_LIBS=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+
+CMDSTAN=/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
+TMPDIR=/dev/shm
+TMP=/dev/shm
+TEMP=/dev/shm

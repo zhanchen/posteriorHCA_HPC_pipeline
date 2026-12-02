@@ -1,54 +1,60 @@
-# Phoenix deployment notes (Phase 2A)
+# Phoenix deployment notes (Phase 2B)
 
-## Current known stack
+## Environment status (2026-12-02)
 
 | Item | Value | Status |
 |------|-------|--------|
-| Login host observed | `p2-log-2` | Phase 1 |
-| `use_R_env` R | **4.5.3** | **Insufficient** for brmDE 0.1.3 (`Depends: R (>= 4.6.0)`) |
-| Installed brmDE | 0.1.0 (scratch libs) | Too old vs source 0.1.3 |
-| brmDE source pin | `492fc89` | Intended integration version |
-| CmdStan | 2.39.0 at `/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0` | Present |
+| Production `use_R_env` | R **4.5.3**, brmDE **0.1.0** | Insufficient for brmDE 0.1.3 |
+| Site modules | R/4.2.3 … R/4.5.3-gfbf-2025b | **No R 4.6 module** |
+| Dedicated env (this phase) | conda `R46_brmDE` via `scripts/env/setup_R46_phoenix.sh` | Setup script prepared; activation documented |
+| brmDE pin | local `/home/a1237163/lab/chen/brmDE` @ `492fc89` (0.1.3) | Install into isolated `RLibs_R46_brmDE` |
+| CmdStan | 2.39.0 at `/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0` | Present; sampling **untested** in 2B |
 | Account | `saigencir003` | From existing crew scripts |
-| GLIBC / nanonext | Login node missing `GLIBC_2.32` for some crew builds | Master must not rely on broken login `crew` |
+| GLIBC / nanonext | Login `p2-log-2` fragile for crew | Master on compute/workflow node |
 
-No dedicated R 4.6 conda env or Singularity image for this campaign was found under the usual home/miniconda paths during Phase 2A inspection. Prefer **reusing** an existing lab R≥4.6 environment or container if one is identified by the group; otherwise build a new user env (do not modify shared production libraries in this phase).
+Policy: do **not** `module load R` for this campaign; do **not** write into production `R_env` libraries.
 
-## Proposed activation (PENDING)
+## Activation (verified command once setup completes)
 
 ```bash
-# Replace with the approved R>=4.6 activation once available, e.g.:
-#   source /path/to/R46/bin/activate
-#   export R_LIBS_USER=...
-#   export CMDSTAN=/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
-
-bash -lc 'use_R_env && Rscript -e "packageVersion(\"brmDE\")"'  # currently insufficient
+source /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+Rscript -e 'R.version.string; packageVersion("brmDE"); cmdstanr::cmdstan_version()'
 ```
 
-Workers must inherit the same `R_LIBS_*`, `CMDSTAN`, and compiler env via Slurm `#SBATCH --export=ALL` / crew `script_lines`.
+First-time create (network required on a build-capable node):
 
-## Filesystem
+```bash
+bash /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/setup_R46_phoenix.sh
+```
 
-| Path | Role |
+## Paths
+
+| Role | Path |
 |------|------|
-| Input H5AD | `.../HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad` |
 | Pipeline | `.../TAR_SCRIPTS` |
-| Campaign output | `.../NEW_CELL_TYPE_V2A/V2A_<ct>/_targets` |
-| Historical V1 | `Nectar/V1`, old `NEW_CELL_TYPE` — **do not write** |
+| Input H5AD | `.../HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad` |
+| Production campaign | `.../NEW_CELL_TYPE_V2A` |
+| Pilot campaign | `.../NEW_CELL_TYPE_V2A_PILOT` |
+| Isolated R libs | `/hpcfs/users/a1237163/local/RLibs_R46_brmDE` |
+| Disease mapping CSV | `config/resources/disease_data_grouped_further.csv` |
 
 ## Master vs workers
 
-- Prefer a **compute or workflow-capable session** for `batch_run.R` / `tar_make` master (login `crew`/`nanonext` fragile).
-- Workers: no internet; packages and CmdStan must be local.
-- `deployment = "main"` targets (`feature_df`) still run on the master — size carefully.
+- Run `batch_run.R` / `tar_make` master on a **compute or workflow-capable** session (not fragile login crew/nanonext).
+- Workers inherit env via Slurm `#SBATCH --export=ALL` plus `script_lines` that `source activate_R46_phoenix.sh` if needed.
+- Exporting `R_LIBS_USER` alone is **not** enough if the worker node must also activate conda for the R binary — document the full activation in crew `script_lines` before Phase 2C.
 
-## Network
+## Fitting cores vs Slurm CPUs
 
-- Coordination node may need GitHub for future task registry.
-- Compute workers must remain offline-capable.
+| Setting | Default pilot |
+|---------|---------------|
+| `model.fitting_cores` | 2 |
+| `model` chains | 2 |
+| brmDE threads/chain | `floor(fitting_cores / chains)` = 1 |
+| `elastic_multi_cores.cpus_per_task` | 2 (must be ≥ fitting_cores) |
 
-## Do not do in Phase 2A
+Production phoenix.yml previously requested 8 CPUs while only 2 chains ran — corrected to 2; Phase 2C may compare 2/4/8.
 
-- Install into shared production libraries.
-- Submit Slurm jobs / compile Stan as “testing”.
-- Overwrite V1 stores.
+## Offline workers
+
+Packages and CmdStan must be local. No GitHub access on compute nodes for installs.

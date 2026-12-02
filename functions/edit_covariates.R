@@ -1,3 +1,14 @@
+# Covariate harmonisation for pseudobulk gene-expression modelling.
+# Biological mappings synchronised with immuneBodyMap composition pipeline:
+#   https://github.com/MangiolaLaboratory/immuneBodyMap
+#   vignettes/R/composition_sccomp_pipeline.R @ bf27f3c78195881c9a920f2b9899d6a06bef3a92
+# Gene-expression-specific retentions (see phase_02b report):
+#   - expanded HCA 2025 tissue annotations (superset of composition)
+#   - filter(age_days > 365)
+#   - ethnicity NA -> "unknown" before join
+#   - local disease CSV (no rclone/Box)
+#   - no DuckDB-specific age scaling / cell_id select
+
 edit_covariates = function(tbl){
 
     tissue_grouped = list(
@@ -495,11 +506,208 @@ edit_covariates = function(tbl){
       "pilocytic astrocytoma", "Other Diseases"
     )
 
+
+    # HCA 2025 / composition-pipeline disease extensions (immuneBodyMap
+    # composition_sccomp_pipeline.R @ bf27f3c). Existing mappings win.
+    new_disease_data_grouped <- tribble(
+      ~disease, ~disease_groups,
+      ~disease, ~disease_groups,
+
+      "dementia || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "malignant ovarian serous tumor", "Cancer",
+      "leukoencephalopathy, diffuse hereditary, with spheroids 1", "Neurodegenerative and Neurological Disorders",
+      "dementia || progressive supranuclear palsy", "Neurodegenerative and Neurological Disorders",
+      "Sjogren syndrome", "Infectious and Immune-related Diseases",
+      "vascular dementia || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "schizophrenia || type 1 diabetes mellitus", "Other Diseases",
+      "breast mucinous carcinoma", "Cancer",
+      "dementia || Alzheimer disease", "Neurodegenerative and Neurological Disorders",
+      "dementia || amyotrophic lateral sclerosis", "Neurodegenerative and Neurological Disorders",
+      "tauopathy", "Neurodegenerative and Neurological Disorders",
+      "oral cavity squamous cell carcinoma", "Cancer",
+      "melanoma", "Cancer",
+      "dementia || post-traumatic stress disorder", "Neurodegenerative and Neurological Disorders",
+      "dementia || schizophrenia || head injury", "Neurodegenerative and Neurological Disorders",
+      "bipolar I disorder || brain neoplasm", "Other Diseases",
+      "dementia || normal pressure hydrocephalus", "Neurodegenerative and Neurological Disorders",
+      "dementia || Parkinson disease || Lewy body dementia || head injury", "Neurodegenerative and Neurological Disorders",
+      "atrial fibrillation || mitral valve insufficiency", "Cardiovascular Diseases",
+      "open-angle glaucoma", "Metabolic and Other Disorders",
+      "prediabetes syndrome", "Metabolic and Other Disorders",
+      "dementia || vascular dementia || Alzheimer disease || schizophrenia", "Neurodegenerative and Neurological Disorders",
+      "hematologic disorder", "Other Diseases",
+      "isolated focal cortical dysplasia type II", "Neurodegenerative and Neurological Disorders",
+      "type 1 diabetes mellitus || schizoaffective depressive disorder", "Other Diseases",
+      "bipolar I disorder || bulimia nervosa", "Other Diseases",
+      "dementia || Alzheimer disease || normal pressure hydrocephalus", "Neurodegenerative and Neurological Disorders",
+      "bipolar I disorder || attention deficit-hyperactivity disorder", "Other Diseases",
+      "schizophrenia || type 1 diabetes mellitus || tardive dyskinesia", "Other Diseases",
+      "bipolar I disorder || atherosclerosis", "Other Diseases",
+      "estrogen-receptor positive breast cancer", "Cancer",
+      "vascular dementia || progressive supranuclear palsy", "Neurodegenerative and Neurological Disorders",
+      "dementia || vascular dementia || diabetes mellitus", "Neurodegenerative and Neurological Disorders",
+      "schizophrenia || type 2 diabetes mellitus || tardive dyskinesia", "Other Diseases",
+      "major depressive disorder || schizophrenia || atherosclerosis", "Other Diseases",
+      "vascular dementia || diabetes mellitus || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "dementia || major depressive disorder || Alzheimer disease || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "bipolar I disorder || type 2 diabetes mellitus", "Other Diseases",
+      "brain cancer", "Cancer",
+      "bipolar I disorder", "Other Diseases",
+      "dementia || vascular dementia", "Neurodegenerative and Neurological Disorders",
+      "myelodysplastic/myeloproliferative disease", "Cancer",
+      "bipolar I disorder || anorexia nervosa || obsessive-compulsive disorder", "Other Diseases",
+      "invasive tubular breast carcinoma || invasive lobular breast carcinoma", "Cancer",
+      "schizophrenia || brain neoplasm", "Other Diseases",
+      "HER2 positive breast carcinoma", "Cancer",
+      "bipolar disorder", "Other Diseases",
+      "type 1 diabetes mellitus || atherosclerosis", "Other Diseases",
+      "type 2 diabetes mellitus || atherosclerosis", "Other Diseases",
+      "cytomegalovirus infection", "Infectious and Immune-related Diseases",
+      "dementia || Alzheimer disease || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "myelodysplastic syndrome", "Cancer",
+      "cognitive disorder", "Neurodegenerative and Neurological Disorders",
+      "dementia || schizophrenia || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "dementia || frontotemporal dementia", "Neurodegenerative and Neurological Disorders",
+      "dementia || Alzheimer disease || brain neoplasm", "Neurodegenerative and Neurological Disorders",
+      "dementia || diabetes mellitus || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "HIV infectious disease || leishmaniasis", "Infectious and Immune-related Diseases",
+      "head injury", "Other Diseases",
+      "vascular dementia || diabetes mellitus", "Neurodegenerative and Neurological Disorders",
+      "juvenile dermatomyositis", "Infectious and Immune-related Diseases",
+      "bipolar I disorder || obsessive-compulsive disorder", "Other Diseases",
+      "atherosclerosis || tardive dyskinesia || schizoaffective bipolar disorder", "Other Diseases",
+      "squamous cell carcinoma", "Cancer",
+      "enamel caries", "Other Diseases",
+      "brain neoplasm", "Cancer",
+      "dementia || vascular dementia || Alzheimer disease || diabetes mellitus", "Neurodegenerative and Neurological Disorders",
+      "bipolar I disorder || post-traumatic stress disorder", "Other Diseases",
+      "bipolar II disorder || type 2 diabetes mellitus", "Other Diseases",
+      "dementia || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "atherosclerosis", "Cardiovascular Diseases",
+      "dementia || vascular dementia || tauopathy", "Neurodegenerative and Neurological Disorders",
+      "dementia || multiple sclerosis", "Neurodegenerative and Neurological Disorders",
+      "bipolar I disorder || type 1 diabetes mellitus", "Other Diseases",
+      "bipolar II disorder || type 1 diabetes mellitus", "Other Diseases",
+      "heart valve disorder", "Cardiovascular Diseases",
+      "bipolar I disorder || anorexia nervosa", "Other Diseases",
+      "lung cancer", "Cancer",
+      "myocarditis", "Cardiovascular Diseases",
+      "lymphoid interstitial pneumonia", "Respiratory Conditions",
+      "dementia || vascular dementia || head injury", "Neurodegenerative and Neurological Disorders",
+      "dementia || brain neoplasm", "Neurodegenerative and Neurological Disorders",
+      "normal pressure hydrocephalus", "Neurodegenerative and Neurological Disorders",
+      "schizophrenia || type 1 diabetes mellitus || atherosclerosis", "Other Diseases",
+      "ulcerative colitis", "Infectious and Immune-related Diseases",
+      "ovarian cancer", "Cancer",
+      "major depressive disorder || tauopathy", "Neurodegenerative and Neurological Disorders",
+      "vascular dementia", "Neurodegenerative and Neurological Disorders",
+      "oropharynx squamous cell carcinoma", "Cancer",
+      "schizoaffective depressive disorder", "Other Diseases",
+      "dementia || Alzheimer disease || Parkinson disease || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "epilepsy || schizophrenia || tardive dyskinesia", "Other Diseases",
+      "metastatic melanoma", "Cancer",
+      "epilepsy || schizophrenia", "Other Diseases",
+      "lymphoma", "Cancer",
+      "dementia || Alzheimer disease || diabetes mellitus", "Neurodegenerative and Neurological Disorders",
+      "dementia || Alzheimer disease || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "anthracosis", "Respiratory Conditions",
+      "coronary artery disorder", "Cardiovascular Diseases",
+      "HIV infectious disease || visceral leishmaniasis", "Infectious and Immune-related Diseases",
+      "hypertrophic cardiomyopathy", "Cardiovascular Diseases",
+      "primary cutaneous diffuse large B-cell lymphoma, Leg type", "Cancer",
+      "dementia || Parkinson disease || progressive supranuclear palsy", "Neurodegenerative and Neurological Disorders",
+      "diabetes mellitus", "Metabolic and Other Disorders",
+      "neuroblastoma", "Cancer",
+      "bipolar I disorder || bulimia nervosa || obsessive-compulsive disorder", "Other Diseases",
+      "dementia || tauopathy", "Neurodegenerative and Neurological Disorders",
+      "schizophrenia || atherosclerosis", "Other Diseases",
+      "intestinal failure–associated liver disease", "Metabolic and Other Disorders",
+      "diffuse large B-cell lymphoma", "Cancer",
+      "celiac disease", "Infectious and Immune-related Diseases",
+      "dementia || Alzheimer disease || amyotrophic lateral sclerosis", "Neurodegenerative and Neurological Disorders",
+      "dementia || Alzheimer disease || schizophrenia || Lewy body dementia", "Neurodegenerative and Neurological Disorders",
+      "schizophrenia || type 2 diabetes mellitus", "Other Diseases",
+      "myocardial ischemia", "Cardiovascular Diseases",
+      "colon adenocarcinoma", "Cancer",
+      "prostatic acinar adenocarcinoma", "Cancer",
+      "inflammatory bowel disease", "Infectious and Immune-related Diseases",
+      "dementia || head injury", "Neurodegenerative and Neurological Disorders",
+      "bipolar II disorder", "Other Diseases",
+      "pulpitis", "Infectious and Immune-related Diseases",
+      "dementia || vascular dementia || Alzheimer disease || Parkinson disease", "Neurodegenerative and Neurological Disorders",
+      "bipolar disorder || attention deficit-hyperactivity disorder", "Other Diseases",
+      "schizophrenia", "Other Diseases",
+      "dementia || vascular dementia || schizophrenia", "Neurodegenerative and Neurological Disorders",
+      "bronchopulmonary dysplasia", "Respiratory Conditions",
+      "dementia || Alzheimer disease || schizophrenia", "Neurodegenerative and Neurological Disorders",
+      "progressive supranuclear palsy", "Neurodegenerative and Neurological Disorders",
+      "colorectal carcinoma || metastatic malignant neoplasm", "Cancer",
+      "rheumatoid arthritis", "Infectious and Immune-related Diseases",
+      "liver cancer", "Cancer",
+      "diabetes mellitus || schizophrenia", "Other Diseases",
+      "inflammatory disease", "Infectious and Immune-related Diseases",
+      "dementia || vascular dementia || Alzheimer disease", "Neurodegenerative and Neurological Disorders",
+      "dementia || schizophrenia", "Neurodegenerative and Neurological Disorders",
+      "dementia || Alzheimer disease || frontotemporal dementia", "Neurodegenerative and Neurological Disorders",
+      "diabetes mellitus || head injury", "Other Diseases",
+      "dementia || Alzheimer disease || diabetes mellitus || Parkinson disease || head injury",
+      "Neurodegenerative and Neurological Disorders",
+      "obstructive nephropathy", "Metabolic and Other Disorders",
+      "schizophrenia || tardive dyskinesia", "Other Diseases",
+      "Pick disease", "Neurodegenerative and Neurological Disorders",
+      "uveal melanoma", "Cancer",
+      "HIV infectious disease", "Infectious and Immune-related Diseases",
+      "bipolar disorder || schizoaffective bipolar disorder", "Other Diseases",
+      "bipolar disorder || type 2 diabetes mellitus || schizoaffective bipolar disorder",
+      "Other Diseases"
+    )
+
+    disease_data_grouped <- bind_rows(
+      disease_data_grouped,
+      tribble(
+        ~disease, ~disease_groups,
+        "invasive lobular breast carcinoma", "Cancer",
+        "invasive ductal breast carcinoma", "Cancer"
+      )
+    )
+
+    disease_data_grouped <- bind_rows(
+      disease_data_grouped,
+      new_disease_data_grouped %>%
+        anti_join(disease_data_grouped, by = "disease")
+    )
+
+    disease_csv <- Sys.getenv("DISEASE_GROUPS_FURTHER_CSV", unset = "")
+    if (!nzchar(disease_csv) || !file.exists(disease_csv)) {
+      root <- Sys.getenv("POSTERIOR_HCA_PIPELINE_ROOT", unset = "")
+      candidates <- c(
+        disease_csv,
+        if (nzchar(root)) file.path(root, "config/resources/disease_data_grouped_further.csv") else NA_character_,
+        "config/resources/disease_data_grouped_further.csv",
+        file.path(
+          "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
+          "config/resources/disease_data_grouped_further.csv"
+        ),
+        "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/disease_data_grouped_further.csv"
+      )
+      candidates <- candidates[!is.na(candidates) & nzchar(candidates)]
+      hit <- candidates[file.exists(candidates)]
+      disease_csv <- if (length(hit)) hit[[1]] else NA_character_
+    }
+    if (is.na(disease_csv) || !file.exists(disease_csv)) {
+      stop(
+        "disease_data_grouped_further.csv not found. Set DISEASE_GROUPS_FURTHER_CSV ",
+        "or place the file under config/resources/ (offline; no rclone).",
+        call. = FALSE
+      )
+    }
+
     disease_data_grouped =
       disease_data_grouped |>
       left_join(
-        readr::read_csv("/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/disease_data_grouped_further.csv") |>
-          dplyr::rename(disease_groups_further = disease_groups)
+        readr::read_csv(disease_csv, show_col_types = FALSE) |>
+          dplyr::rename(disease_groups_further = disease_groups),
+        by = "disease"
       ) |>
       mutate(disease_groups = if_else(!disease_groups_further |> is.na(), disease_groups_further, disease_groups)) |>
       dplyr::select(disease,  disease_groups)
@@ -512,6 +720,7 @@ edit_covariates = function(tbl){
 
       # TECH
       left_join(assay_data_grouped, copy=TRUE) |>
+      mutate(assay_groups = if_else(is.na(assay), "Other Technologies", assay_groups)) |>
 
       # DISEASE
       left_join(disease_data_grouped, copy=TRUE) |>

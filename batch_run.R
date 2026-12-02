@@ -104,23 +104,32 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
     source(file.path(pipeline_root, "dynamic_tar_script.R"), local = FALSE)
 
     script_file <- "_targets.R"
-    if (file.exists(script_file)) {
+    script_ok <- file.exists(script_file)
+    if (script_ok) {
       txt <- readLines(script_file, warn = FALSE)
-      cli_alert_success("Wrote {.path {file.path(cur_path, script_file)}} ({length(txt)} lines)")
+      cli_alert_success(
+        "Static script generation OK: {.path {file.path(cur_path, script_file)}} ({length(txt)} lines)"
+      )
       # Isolation: ensure H5AD path and helpers are not the legacy zenodo path
       # unless config intentionally points there.
-      if (any(grepl("NEW_CELL_TYPE_V2|hca2024_2025_pseudobulk", txt))) {
-        cli_alert_success("Script references V2 / merged HCA input paths")
+      if (any(grepl("NEW_CELL_TYPE_V2|hca2024_2025_pseudobulk|V2A", txt))) {
+        cli_alert_success("Script references V2/V2A / merged HCA input paths")
       }
       if (any(grepl("cue_mode|tar_cue\\(mode", txt)) || any(grepl('mode = "never"|mode = \'never\'', txt))) {
-        cli_alert_info("tar_cue mode present in generated script (store isolation relies on V2 output root)")
+        cli_alert_info("tar_cue mode present in generated script (store isolation relies on V2A output root)")
       }
+    } else {
+      cli_alert_danger("Static script generation FAILED: _targets.R missing")
     }
 
+    # Runtime graph validation is separate from static script generation.
     g <- tryCatch(tar_network(targets_only = TRUE), error = function(e) e)
-    if (inherits(g, "error")) {
-      cli_alert_warning("tar_network failed: {g$message}")
-      if (file.exists(script_file)) {
+    graph_ok <- !inherits(g, "error")
+    if (!graph_ok) {
+      cli_alert_warning(
+        "Runtime graph validation failed (static script may still be OK): {g$message}"
+      )
+      if (script_ok) {
         blob <- paste(txt, collapse = "\n")
         m <- gregexpr("tar_target\\(\\s*([A-Za-z0-9_]+)", blob, perl = TRUE)
         hits <- regmatches(blob, m)[[1]]
@@ -131,12 +140,12 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
       }
     } else {
       cli_alert_success(
-        "targets graph for '{cur_ct}' has {nrow(g$vertices)} vertices / {nrow(g$edges)} edges"
+        "Runtime graph validation OK for '{cur_ct}': {nrow(g$vertices)} vertices / {nrow(g$edges)} edges"
       )
       print(g$vertices$name)
     }
     cli_alert_info(
-      "Preflight does not launch tar_make / crew sampling."
+      "Preflight does not launch tar_make / crew sampling. static_ok={script_ok}; graph_ok={graph_ok}"
     )
   }
 
