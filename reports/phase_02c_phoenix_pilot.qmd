@@ -1,0 +1,181 @@
+---
+title: "Phase 2C — Phoenix Runtime Validation and brmDE Pilot"
+author: "posteriorHCA HPC pipeline"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+knitr::opts_chunk$set(fig.width = 7, fig.height = 4.5, dpi = 120)
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(tidyr)
+  library(ggplot2)
+  library(jsonlite)
+  library(knitr)
+})
+root <- Sys.getenv(
+  "POSTERIOR_HCA_PIPELINE_ROOT",
+  unset = "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS"
+)
+diag1 <- file.path(
+  dirname(root), "NEW_CELL_TYPE_V2A_PILOT_1GENE",
+  "V2A_PILOT_1GENE_plasma", "phase2c_diagnostics"
+)
+diag5 <- file.path(
+  dirname(root), "NEW_CELL_TYPE_V2A_PILOT_5GENE",
+  "V2A_PILOT_5GENE_plasma", "phase2c_diagnostics"
+)
+has1 <- dir.exists(diag1) && file.exists(file.path(diag1, "gene_fit_diagnostics.csv"))
+has5 <- dir.exists(diag5) && file.exists(file.path(diag5, "gene_fit_diagnostics.csv"))
+```
+
+## Objective
+
+Demonstrate that the updated gene-expression pipeline can execute from HCA 2024–2025 v2 pseudobulk input through model fitting, posterior inference, and adjusted expression generation on Phoenix, under strict pilot safeguards.
+
+## Preserved decisions
+
+- All 34 published cell types remain in the production manifest; this pilot uses **plasma** only.
+- Input: independently prepared HCA 2024–2025 **v2** H5AD (no silent fallback to v1).
+- Existing targets + crew architecture; `tar_cue(mode = "never")`; independent pilot stores.
+- Approved abundance formula (tissue FE ZINB; no disease term); dispersion `shape ~ 1`.
+- Temporary pilot MCMC: 2 chains, 400 warmup, 200 sampling, prior scale 1.4, empirical dispersion prior off.
+
+## Mapping synchronisation (`edit_covariates`)
+
+Compared effective mapping tables against composition pipeline
+`composition_sccomp_pipeline.R` @ `bf27f3c` (tissue / assay / disease / ethnicity).
+
+| Check | Result |
+|-------|--------|
+| Labels only in composition | 0 |
+| Labels only in HPC | 0 (after HCA2025 sync) |
+| Category conflicts | 0 |
+| Must-have composition tissues (alveolar sac, lung epithelium, femoral artery, dental pulp, neocortex, CSF, diaphragm, BA46) | Present in HPC map |
+| Metadata join multiplication guard | Fail-closed on duplicated `sample_id` / inflated `ncol` |
+
+## Environment
+
+| Item | Value | Status |
+|------|-------|--------|
+| R | 4.6.2 (`R46_brmDE`) | Pass |
+| brmDE | 0.1.3 @ `492fc89…` | Pass |
+| CmdStan | 2.39.0 (group FS) | Pass |
+| crew / nanonext | 1.3.3 / 1.10.4 | Pass |
+| Worker activation | `source activate_R46_phoenix.sh` in Slurm `script_lines` | Pass (after SIGPIPE fix) |
+| Partition | `icelake` pinned for pilots | Configured |
+
+**Fix applied:** `activate_R46_phoenix.sh` no longer uses `R --version \| head` under `set -o pipefail` (intermittent SIGPIPE aborted crew workers).
+
+## Smoke tests
+
+```{r}
+#| label: smoke-status
+smoke_log <- file.path(root, ".tmp/logs")
+smoke_files <- list.files(smoke_log, pattern = "phase2c_smoke_.*\\.out$", full.names = TRUE)
+latest_smoke <- if (length(smoke_files)) smoke_files[[which.max(file.info(smoke_files)$mtime)]] else NA_character_
+smoke_txt <- if (!is.na(latest_smoke) && file.exists(latest_smoke)) paste(readLines(latest_smoke, warn = FALSE), collapse = "\n") else ""
+tests <- tibble::tibble(
+  test = c(
+    "Load required R packages",
+    "Minimal CmdStan compile+sample",
+    "Trivial local targets graph",
+    "Minimal Slurm crew (1 worker)",
+    "Worker R/libs/CmdStan/paths",
+    "Master↔worker communication"
+  ),
+  status = c(
+    if (grepl("brmDE 0\\.1\\.3", smoke_txt)) "PASS" else "PENDING/UNKNOWN",
+    if (grepl("SMOKE_CMDSTAN_OK", smoke_txt)) "PASS" else "PENDING/UNKNOWN",
+    if (grepl("SMOKE_TARGETS_LOCAL_OK", smoke_txt)) "PASS" else "PENDING/UNKNOWN",
+    if (grepl("SMOKE_CREW_SLURM_OK", smoke_txt)) "PASS" else "PENDING/UNKNOWN",
+    if (grepl("SMOKE_CREW_SLURM_OK", smoke_txt)) "PASS" else "PENDING/UNKNOWN",
+    if (grepl("SMOKE_CREW_SLURM_OK", smoke_txt)) "PASS" else "PENDING/UNKNOWN"
+  )
+)
+kable(tests)
+```
+
+## Input readiness
+
+- Path: `/hpcfs/groups/.../HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad`
+- Contract: Ensembl gene IDs; empty symbol `rowData`; plasma profiles present.
+- Gene selection uses Ensembl IDs (e.g. MZB1 = `ENSG00000170476`). JCHAIN absent from v2 universe.
+
+## Single-gene pilot (MZB1)
+
+```{r}
+#| label: one-gene
+if (has1) {
+  meta <- fromJSON(file.path(diag1, "meta_summary.json"))
+  genes <- read_csv(file.path(diag1, "gene_fit_diagnostics.csv"), show_col_types = FALSE)
+  kable(as_tibble(meta))
+  kable(genes)
+  off <- file.path(diag1, "offset_hist.png")
+  if (file.exists(off)) knitr::include_graphics(off)
+  ppc <- list.files(diag1, pattern = "^ppc_.*\\.png$", full.names = TRUE)
+  if (length(ppc)) knitr::include_graphics(ppc[[1]])
+} else {
+  cat("Single-gene diagnostics not yet available.\n")
+}
+```
+
+### Estimand labelling
+
+- `adjust_age` output is **tissue- and demographic-structure-preserved adjusted expression** (Estimand A). It is **not** a tissue-independent ageing effect.
+- Candidate `age_associated_contrast()` (Estimand B) uses a common offset for observed and reference profiles; not production.
+
+## Five-gene pilot
+
+Genes (expression / zero diversity among plasma markers available in v2):
+
+| Ensembl | Symbol | Rationale |
+|---------|--------|-----------|
+| ENSG00000170476 | MZB1 | high expr, low zero |
+| ENSG00000100219 | XBP1 | high expr, UPR / secretory |
+| ENSG00000048462 | TNFRSF17 | mid expr (BCMA) |
+| ENSG00000057657 | PRDM1 | mid expr (BLIMP1) |
+| ENSG00000115884 | SDC1 | lower expr, higher zero (CD138) |
+
+```{r}
+#| label: five-gene
+if (has5) {
+  genes5 <- read_csv(file.path(diag5, "gene_fit_diagnostics.csv"), show_col_types = FALSE)
+  st5 <- file.path(diag5, "downstream_status.csv")
+  kable(genes5)
+  if (file.exists(st5)) kable(read_csv(st5, show_col_types = FALSE))
+} else {
+  cat("Five-gene diagnostics not yet available.\n")
+}
+```
+
+## Readiness assessment
+
+| Area | Status |
+|------|--------|
+| Mapping sync | Pass |
+| Isolated R46 env | Pass |
+| Smoke (packages/CmdStan/local targets) | See table above |
+| Smoke (crew Slurm worker) | See table above |
+| Single-gene E2E | Pending runtime |
+| Five-gene E2E | Pending runtime |
+| Formula / hyperparameters for production | Unchanged; pilot MCMC temporary |
+| Larger controlled benchmark | **Not yet** — await pilot completion |
+
+## Session info
+
+```{r}
+sessionInfo()
+```

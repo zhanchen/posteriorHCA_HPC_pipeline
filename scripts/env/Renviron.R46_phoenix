@@ -5,7 +5,8 @@
 R_LIBS_USER=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
 R_LIBS=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
 
-CMDSTAN=/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
-TMPDIR=/dev/shm
-TMP=/dev/shm
-TEMP=/dev/shm
+# Group FS (not /hpcfs/users — user quota blocks CmdStan PCH writes)
+CMDSTAN=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0
+TMPDIR=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
+TMP=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
+TEMP=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46

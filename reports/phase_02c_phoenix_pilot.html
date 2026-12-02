@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html><head><meta charset='utf-8'><title>Phase 2C — Phoenix Pilot</title>
+<style>
+body{font-family:Georgia,serif;max-width:920px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#222}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
+pre{background:#f6f8fa;padding:1rem;overflow:auto;border-radius:6px}
+table{border-collapse:collapse;width:100%;margin:1rem 0}
+th,td{border:1px solid #ccc;padding:.45rem .6rem;text-align:left}
+th{background:#f0f0f0}
+h1,h2,h3{font-family:system-ui,sans-serif}
+</style></head><body><h1>Phase 2C — Phoenix Runtime Validation and First End-to-End brmDE Pilot</h1>
+<p><strong>Date:</strong> 2026-12-03<br />
+<strong>Pipeline:</strong> <code>posteriorHCA_HPC_pipeline</code> (local TAR_SCRIPTS)<br />
+<strong>Baseline reviewed commit:</strong> <code>98a934603b46547a716cb9bf04b5cb8be81f6318</code></p>
+<h2>Verdict</h2>
+<p>The bounded Phoenix plasma pilot <strong>demonstrates end-to-end operability</strong> for both the <strong>1-gene</strong> and <strong>5-gene</strong> campaigns: v2 H5AD → preprocessing → brmDE ZINB fits → age/sex/tissue hypotheses → <code>adjust_age</code>. Smoke tests for packages, CmdStan, local targets, and Slurm crew (with corrected InfiniBand host selection) <strong>passed</strong>.</p>
+<p><strong>Ready for a larger controlled benchmark?</strong> <strong>Yes, conditionally</strong> — for a <strong>small multi-gene / few-cell-type</strong> campaign with longer MCMC. Treat pilot Rhat/ESS as preliminary. <strong>Not</strong> ready for full-transcriptome / 34 cell-type production without longer chains, <code>qs</code>/store-format hardening, and upstream duplicate-<code>sample_id</code> remediation.</p>
+<hr />
+<h2>Passed tests</h2>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mapping sync vs composition @ <code>bf27f3c</code></td>
+<td><code>only_comp=0</code>, <code>only_hpc=0</code>, <code>conflicts=0</code>; must-have tissues present</td>
+</tr>
+<tr>
+<td>R ≥ 4.6 isolated env</td>
+<td>R <strong>4.6.2</strong> (<code>R46_brmDE</code>)</td>
+</tr>
+<tr>
+<td>brmDE 0.1.3 @ <code>492fc89…</code></td>
+<td>Verified in smoke / pilot workers</td>
+</tr>
+<tr>
+<td>CmdStan 2.39.0 (group FS)</td>
+<td><code>SMOKE_CMDSTAN_OK</code></td>
+</tr>
+<tr>
+<td>Local targets graph</td>
+<td><code>SMOKE_TARGETS_LOCAL_OK</code></td>
+</tr>
+<tr>
+<td>Slurm crew 1-worker (icelake)</td>
+<td><code>SMOKE_CREW_SLURM_OK host=p2-cpu-42</code>; worker libs/CmdStan/brmDE OK</td>
+</tr>
+<tr>
+<td>Worker activation</td>
+<td><code>source activate_R46_phoenix.sh</code> in <code>script_lines</code>; <code>R_PROFILE_USER=/dev/null</code></td>
+</tr>
+<tr>
+<td>v2 input present</td>
+<td><code>hca2024_2025_pseudobulk_se_v2.h5ad</code> (Ensembl IDs; no symbol rowData)</td>
+</tr>
+<tr>
+<td>Plasma preprocess</td>
+<td><strong>3968</strong> profiles, <strong>7298</strong> genes, <strong>2470</strong> donors, <strong>112</strong> datasets, <strong>28</strong> tissues</td>
+</tr>
+<tr>
+<td>Single-gene E2E</td>
+<td>Job <code>17176240</code> COMPLETED; all 7 targets OK</td>
+</tr>
+<tr>
+<td>Five-gene E2E</td>
+<td>Job <code>17176499</code> COMPLETED; 5/5 fits + all downstream stages <code>ok</code></td>
+</tr>
+<tr>
+<td>Pilot guards</td>
+<td>Explicit gene list + limit; plasma-only; independent store</td>
+</tr>
+</tbody>
+</table>
+<h3>Single-gene runtime (MZB1)</h3>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Wall time (approx.)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pseudobulk_sample</code></td>
+<td>22.6 min (prior successful build reused)</td>
+</tr>
+<tr>
+<td><code>estimates_chunk</code> (2 ch × 400 warm + 200 samp)</td>
+<td>9.2 min</td>
+</tr>
+<tr>
+<td><code>hypothesis_sex_differ_at_decades</code></td>
+<td>55 s</td>
+</tr>
+<tr>
+<td><code>hypothesis_age_monotonic_and_adjust_tissue</code></td>
+<td>2.9 min</td>
+</tr>
+<tr>
+<td><code>adjust_age</code></td>
+<td>10 s</td>
+</tr>
+<tr>
+<td>Master job <code>17176240</code></td>
+<td>18.5 min elapsed; MaxRSS ~2.0 GB (master)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Fit diagnostics (pilot MCMC — preliminary):</strong> max Rhat ≈ <strong>1.12</strong>; n_fit_rows = 3968; status <code>ok</code>. Short chains → ESS capped warnings on some tissue Rhat summaries.</p>
+<p><strong>Offset:</strong> legacy <code>log(1/multiplier)</code>; median ≈ −3.31 (mean ≈ −3.19). No silent switch to alternate convention.</p>
+<p><strong>Estimand labelling:</strong> <code>adjust_age</code> = tissue- and demographic-structure-preserved adjusted expression (Estimand A), <strong>not</strong> tissue-independent ageing.</p>
+<hr />
+<h2>Failed tests (diagnosed and fixed during Phase 2C)</h2>
+<table>
+<thead>
+<tr>
+<th>Failure</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Crew worker exit in ~4s</td>
+<td><code>R --version \| head</code> under <code>set -o pipefail</code> (SIGPIPE)</td>
+<td>Activate script uses <code>Rscript</code> version print</td>
+</tr>
+<tr>
+<td>Crew dial “connection refused”</td>
+<td><code>nanonext::ip_addr()[1]</code> = link-local <code>169.254.*</code>; IB named <code>ibs1</code></td>
+<td><code>crew_listen_host()</code> prefers <code>^ib*</code> / <code>10.34.41.*</code></td>
+</tr>
+<tr>
+<td><code>crew_listen_host</code> missing in <code>_targets.R</code></td>
+<td>Function called inside generated script</td>
+<td>Inject resolved <code>CREW_HOST</code> constant</td>
+</tr>
+<tr>
+<td><code>edit_covariates</code> missing on worker</td>
+<td>Pipe-only use + globals</td>
+<td>Named call + <code>source()</code> inside target</td>
+</tr>
+<tr>
+<td><code>colData</code> on <code>tbl_df</code></td>
+<td><code>dplyr::inner_join</code> stripped SE class</td>
+<td>Explicit <code>colData</code> DataFrame join</td>
+</tr>
+<tr>
+<td>Duplicate <code>sample_id</code> join fail</td>
+<td><strong>1 duplicate in raw v2 plasma colData</strong> (5257 rows / 5256 IDs)</td>
+<td>Explicit keep-first QC + report</td>
+</tr>
+<tr>
+<td><code>sanitize_se_colnames</code> missing</td>
+<td>model_spec not on worker</td>
+<td><code>source(MODEL_SPEC_ABS)</code> in target</td>
+</tr>
+<tr>
+<td><code>GENE_LIMIT</code> cli glue</td>
+<td>Symbol inside string not substituted</td>
+<td>Bind to local <code>gene_limit</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Five-gene completion summary</h2>
+<p>Job <code>17176499</code> — <strong>COMPLETED</strong> (50 min wall; pipeline ~49.5 min). Genes (all <code>ok</code>, 3968 rows each):</p>
+<table>
+<thead>
+<tr>
+<th>Ensembl</th>
+<th>Symbol</th>
+<th>max Rhat (pilot)</th>
+<th>min Bulk_ESS (pilot)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ENSG00000170476</td>
+<td>MZB1</td>
+<td>1.12</td>
+<td>62</td>
+</tr>
+<tr>
+<td>ENSG00000100219</td>
+<td>XBP1</td>
+<td>1.11</td>
+<td>52</td>
+</tr>
+<tr>
+<td>ENSG00000048462</td>
+<td>TNFRSF17</td>
+<td>1.09</td>
+<td>53</td>
+</tr>
+<tr>
+<td>ENSG00000057657</td>
+<td>PRDM1</td>
+<td>1.16</td>
+<td>10</td>
+</tr>
+<tr>
+<td>ENSG00000115884</td>
+<td>SDC1</td>
+<td>1.10</td>
+<td>23</td>
+</tr>
+</tbody>
+</table>
+<p>Downstream (all 5/5 <code>ok</code>): <code>hypothesis_age</code>, <code>hypothesis_tissue</code>, <code>adjust_tissue</code>, <code>hypothesis_sex</code>, <code>adjust_age</code>. No NULL <code>adjust_age</code> outputs.</p>
+<h2>Unexecuted</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full prior / dispersion / CPU-threading benchmark</td>
+<td>Deferred (Phase 3)</td>
+</tr>
+<tr>
+<td>Pawsey / Gadi</td>
+<td>Out of scope</td>
+</tr>
+<tr>
+<td>Production-length MCMC convergence proof</td>
+<td>Not claimed from pilot chains</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Scientific uncertainties</h2>
+<ul>
+<li>Pilot Rhat/ESS are <strong>not</strong> production-quality evidence.</li>
+<li>One duplicate <code>sample_id</code> in delivered v2 plasma input needs upstream QC ownership.</li>
+<li><code>qs</code> package unavailable on R 4.6.2 → targets warned; storage still worked (fallback). Prefer installing compatible <code>qs</code> or switching <code>format</code> for Phase 3.</li>
+<li>Empirical dispersion prior remains <strong>off</strong> (as required).</li>
+<li>Offset ↔ brmDE library-size interpretation retained as legacy reciprocal; no silent substitution.</li>
+</ul>
+<hr />
+<h2>Remaining environment issues</h2>
+<ul>
+<li>Fairshare/priority can delay icelake starts by minutes–hours.</li>
+<li>Nested crew workers need explicit partition (<code>icelake</code>) and IB host.</li>
+<li>Do not use user-quota CmdStan path (PCH quota); group <code>cmdstan-2.39.0</code> is correct.</li>
+<li>Optional: install R-4.6-compatible <code>qs</code> or set <code>format = "rds"</code>.</li>
+</ul>
+<hr />
+<h2>Necessary implementation changes (this phase)</h2>
+<ol>
+<li><code>functions/edit_covariates.R</code> — composition mapping sync (HCA2025 tissues).</li>
+<li><code>functions/load_pipeline_config.R</code> — <code>crew_listen_host()</code>, activation lines, pilot validation.</li>
+<li><code>dynamic_tar_script.R</code> — CREW_HOST inject; SE-safe metadata join; input dedup QC; in-target <code>source()</code> of helpers; gene_limit cli fix.</li>
+<li><code>scripts/env/activate_R46_phoenix.sh</code> — SIGPIPE-safe version echo; <code>R_PROFILE_USER</code>.</li>
+<li>Pilot configs <code>phoenix_pilot_1gene.yml</code> / <code>_5gene.yml</code> — Ensembl IDs; <code>partition: icelake</code>.</li>
+<li>Docs <code>docs/environment/phoenix.md</code> — working commands + pitfalls.</li>
+</ol>
+<hr />
+<h2>Recommendations for Phase 3</h2>
+<ol>
+<li>Upstream fix for duplicate <code>sample_id</code> in v2 H5AD (or documented keep-first policy).</li>
+<li>Harden store format (<code>qs</code> or <code>rds</code>); <code>qs</code> unavailable on R 4.6.2 CRAN build used here.</li>
+<li>Controlled benchmark: longer chains, a few cell types, prior/dispersion/thread grid — still bounded.</li>
+<li>Keep formula frozen until scientific review of Estimand B (<code>age_associated_contrast</code>).</li>
+<li>Watch PRDM1-like genes with very low pilot ESS under short chains.</li>
+</ol>
+<hr />
+<h2>Plasma preprocessing summary (1-gene store)</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pseudobulk profiles (after QC)</td>
+<td>3968</td>
+</tr>
+<tr>
+<td>Genes after abundance filter</td>
+<td>7298</td>
+</tr>
+<tr>
+<td>Donors</td>
+<td>2470</td>
+</tr>
+<tr>
+<td>Datasets</td>
+<td>112</td>
+</tr>
+<tr>
+<td>Tissues</td>
+<td>28</td>
+</tr>
+<tr>
+<td>Duplicate sample_id after QC</td>
+<td>false</td>
+</tr>
+<tr>
+<td>Gene selected</td>
+<td><code>ENSG00000170476</code> (MZB1)</td>
+</tr>
+</tbody>
+</table>
+<p>Diagnostics directory:<br />
+<code>.../NEW_CELL_TYPE_V2A_PILOT_1GENE/V2A_PILOT_1GENE_plasma/phase2c_diagnostics/</code></p>
+<h2>Reproducible commands</h2>
+<pre><code class="language-bash">source /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+cd /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+sbatch -p icelake scripts/phase2c_smoke_only.slurm
+sbatch -p icelake scripts/phase2c_1gene_only.slurm
+sbatch -p icelake scripts/phase2c_5gene_only.slurm
+</code></pre>
+<h2>Session / accounting notes</h2>
+<ul>
+<li>Targets master hosted on <strong>icelake</strong> compute nodes (e.g. <code>p2-cpu-3</code>, <code>p3-cpu-88</code>), not login nodes.</li>
+<li>Crew workers on icelake with account <code>saigencir003</code>.</li>
+<li>Slurm exit 15 on some workers after successful task = normal crew terminate signal.</li>
+</ul></body></html>

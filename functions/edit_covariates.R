@@ -2,7 +2,8 @@
 # Biological mappings synchronised with immuneBodyMap composition pipeline:
 #   https://github.com/MangiolaLaboratory/immuneBodyMap
 #   vignettes/R/composition_sccomp_pipeline.R @ bf27f3c78195881c9a920f2b9899d6a06bef3a92
-# Gene-expression-specific retentions (see phase_02b report):
+# Phase 2C: mapping-level sync with composition HCA2025 additions @ bf27f3c.
+# Gene-expression-specific retentions (see phase_02b/02c reports):
 #   - expanded HCA 2025 tissue annotations (superset of composition)
 #   - filter(age_days > 365)
 #   - ethnicity NA -> "unknown" before join
@@ -289,7 +290,266 @@ edit_covariates = function(tbl){
       "breast" = c(
         "breast", "upper outer quadrant of breast"
       )
-    ) |>
+    )
+
+
+    # HCA2025 tissue extensions from composition_sccomp_pipeline.R @ bf27f3c
+    # (mapping-level sync; unique() avoids duplicates with existing HPC supersets)
+    tissue_grouped[["respiratory system"]] <- unique(c(
+          tissue_grouped[["respiratory system"]],
+          "epithelium of main bronchus",
+          "alveolar sac",
+          "terminal bronchus",
+          "segmental bronchus",
+          "lung epithelium",
+          "epithelial lining fluid",
+          "bronchial mucosa"
+        ))
+
+    tissue_grouped[["trachea"]] <- unique(c(
+          tissue_grouped[["trachea"]],
+          "carina of trachea"
+        ))
+
+    tissue_grouped[["cardiovascular system"]] <- unique(c(
+          tissue_grouped[["cardiovascular system"]],
+          "right coronary artery",
+          "ascending aorta",
+          "descending aorta",
+          "bulb of aorta",
+          "arch of aorta",
+          "abdominal aorta",
+          "right atrium auricular region",
+          "left atrium auricular region",
+          "apical region of left ventricle"
+        ))
+
+    tissue_grouped[["vasculature"]] <- unique(c(
+          tissue_grouped[["vasculature"]],
+          "iliac artery",
+          "pulmonary artery",
+          "femoral artery",
+          "carotid artery segment"
+        ))
+
+    tissue_grouped[["oesophagus"]] <- unique(c(
+          tissue_grouped[["oesophagus"]],
+          "esophagus muscularis mucosa"
+        ))
+
+    tissue_grouped[["stomach"]] <- unique(c(
+          tissue_grouped[["stomach"]],
+          "epithelium of stomach",
+          "pylorus"
+        ))
+
+    tissue_grouped[["small intestine"]] <- unique(c(
+          tissue_grouped[["small intestine"]],
+          "ileum lamina propria",
+          "jejunum lamina propria",
+          "duodenal epithelium"
+        ))
+
+    tissue_grouped[["large intestine"]] <- unique(c(
+          tissue_grouped[["large intestine"]],
+          "mucosa of sigmoid colon",
+          "colorectum",
+          "colonic mucosa",
+          "cecum mucosa",
+          "mucosa of transverse colon",
+          "rectosigmoid junction"
+        ))
+
+    tissue_grouped[["digestive system (general)"]] <- unique(c(
+          tissue_grouped[["digestive system (general)"]],
+          "intestinal mucosa"
+        ))
+
+    tissue_grouped[["nasal, oral, and pharyngeal regions"]] <- unique(c(
+          tissue_grouped[["nasal, oral, and pharyngeal regions"]],
+          "oropharynx",
+          "nasal cavity epithelium",
+          "oral cavity",
+          "dental pulp"
+        ))
+
+    tissue_grouped[["cerebral lobes and cortical areas"]] <- unique(c(
+          tissue_grouped[["cerebral lobes and cortical areas"]],
+          "cortex",
+          "neocortex",
+          "cortical plate",
+          "lower layers of the cortex",
+          "upper layers of the cortex",
+          "lobe of cerebral hemisphere",
+          "Brodmann (1909) area 9",
+          "Brodmann (1909) area 10",
+          "Brodmann (1909) area 7",
+          "Brodmann (1909) area 46",
+          "Brodmann (1909) area 17",
+          "white matter of temporal lobe",
+          "white matter of occipital lobe",
+          "white matter of parietal lobe",
+          "white matter of frontal lobe",
+          "visual cortex"
+        ))
+
+    tissue_grouped[["limbic and basal systems"]] <- unique(c(
+          tissue_grouped[["limbic and basal systems"]],
+          "medial globus pallidus",
+          "nucleus accumbens",
+          "ventral part of telencephalon",
+          "dorsal plus ventral thalamus",
+          "cerebral subcortex",
+          "diencephalon",
+          "basal forebrain",
+          "arcuate nucleus of hypothalamus",
+          "amygdala",
+          "striatum",
+          "caudate-putamen"
+        ))
+
+    tissue_grouped[["brainstem and cerebellar structures"]] <- unique(c(
+          tissue_grouped[["brainstem and cerebellar structures"]],
+          "metencephalon",
+          "hindbrain",
+          "dorsal motor nucleus of vagus nerve",
+          "cerebellar peduncular complex",
+          "midbrain tectum",
+          "medulla oblongata",
+          "midbrain tegmentum"
+        ))
+
+    tissue_grouped[["general brain and major structures"]] <- unique(c(
+          tissue_grouped[["general brain and major structures"]],
+          "brain meninx",
+          "forebrain meninges",
+          "meninx",
+          "cerebrospinal fluid"
+        ))
+
+    tissue_grouped[["muscular system (skeletal muscles)"]] <- unique(c(
+          tissue_grouped[["muscular system (skeletal muscles)"]],
+          "intercostal muscle",
+          "skeletal muscle organ, vertebrate",
+          "diaphragm"
+        ))
+
+    tissue_grouped[["connective tissue"]] <- unique(c(
+          tissue_grouped[["connective tissue"]],
+          "calcaneal tendon",
+          "tendon of quadriceps femoris"
+        ))
+
+    tissue_grouped[["adipose tissue"]] <- unique(c(
+          tissue_grouped[["adipose tissue"]],
+          "visceral fat"
+        ))
+
+    tissue_grouped[["lymphatic system"]] <- unique(c(
+          tissue_grouped[["lymphatic system"]],
+          "external iliac lymph node",
+          "cystic lymph node"
+        ))
+
+    tissue_grouped[["integumentary system (skin)"]] <- unique(c(
+          tissue_grouped[["integumentary system (skin)"]],
+          "skin of neck",
+          "skin of knee",
+          "nose skin",
+          "scalp",
+          "skin of calf"
+        ))
+
+    tissue_grouped[["liver"]] <- unique(c(
+          tissue_grouped[["liver"]],
+          "intrahepatic bile duct",
+          "left lobe of liver",
+          "right lobe of liver"
+        ))
+
+    tissue_grouped[["gallbladder"]] <- unique(c(
+          tissue_grouped[["gallbladder"]],
+          "biliary system"
+        ))
+
+    tissue_grouped[["female reproductive system"]] <- unique(c(
+          tissue_grouped[["female reproductive system"]],
+          "fimbria of fallopian tube",
+          "trophoblast",
+          "adnexa of uterus",
+          "ampulla of fallopian tube"
+        ))
+
+    tissue_grouped[["ovary"]] <- unique(c(
+          tissue_grouped[["ovary"]],
+          "left ovary",
+          "right ovary"
+        ))
+
+    tissue_grouped[["renal system"]] <- unique(c(
+          tissue_grouped[["renal system"]],
+          "urinary bladder"
+        ))
+
+    tissue_grouped[["miscellaneous glands"]] <- unique(c(
+          tissue_grouped[["miscellaneous glands"]],
+          "labial gland",
+          "submandibular gland",
+          "salivary gland epithelium"
+        ))
+
+    tissue_grouped[["sensory-related structures"]] <- unique(c(
+          tissue_grouped[["sensory-related structures"]],
+          "optic choroid",
+          "corneal epithelium",
+          "corneal endothelium",
+          "chorioretinal region",
+          "substantia propria of cornea",
+          "uvea",
+          "choroid plexus epithelium",
+          "cranial nerve II",
+          "ocular surface region",
+          "pigmented layer of retina",
+          "tunica fibrosa of eyeball",
+          "eyeball of camera-type eye",
+          "optic disc",
+          "central retina",
+          "dorsal root ganglion"
+        ))
+
+    tissue_grouped[["digestive tract junctions and connections"]] <- unique(c(
+          tissue_grouped[["digestive tract junctions and connections"]],
+          "common bile duct"
+        ))
+
+    tissue_grouped[["peritoneal and abdominal cavity structures"]] <- unique(c(
+          tissue_grouped[["peritoneal and abdominal cavity structures"]],
+          "paracolic gutter",
+          "parietal peritoneum",
+          "ascitic fluid"
+        ))
+
+    tissue_grouped[["breast"]] <- unique(c(
+          tissue_grouped[["breast"]],
+          "mammary gland connective tissue",
+          "parenchyma of mammary gland",
+          "milk"
+        ))
+
+    # Explicit conflict resolutions (composition primary; was different in HPC inline list):
+    # cerebral subcortex, diencephalon, ventral part of telencephalon
+    # CONFLICT resolved: "ventral part of telencephalon" was "brainstem and cerebellar structures" in HPC; composition assigns "limbic and basal systems"
+    tissue_grouped[["brainstem and cerebellar structures"]] <- setdiff(tissue_grouped[["brainstem and cerebellar structures"]], "ventral part of telencephalon")
+    tissue_grouped[["limbic and basal systems"]] <- unique(c(tissue_grouped[["limbic and basal systems"]], "ventral part of telencephalon"))
+    # CONFLICT resolved: "cerebral subcortex" was "cerebral lobes and cortical areas" in HPC; composition assigns "limbic and basal systems"
+    tissue_grouped[["cerebral lobes and cortical areas"]] <- setdiff(tissue_grouped[["cerebral lobes and cortical areas"]], "cerebral subcortex")
+    tissue_grouped[["limbic and basal systems"]] <- unique(c(tissue_grouped[["limbic and basal systems"]], "cerebral subcortex"))
+    # CONFLICT resolved: "diencephalon" was "brainstem and cerebellar structures" in HPC; composition assigns "limbic and basal systems"
+    tissue_grouped[["brainstem and cerebellar structures"]] <- setdiff(tissue_grouped[["brainstem and cerebellar structures"]], "diencephalon")
+    tissue_grouped[["limbic and basal systems"]] <- unique(c(tissue_grouped[["limbic and basal systems"]], "diencephalon"))
+
+    tissue_grouped =
+      tissue_grouped |>
       enframe(name ="tissue_groups") |>
       distinct() |>
       unnest(value) |>
@@ -510,7 +770,6 @@ edit_covariates = function(tbl){
     # HCA 2025 / composition-pipeline disease extensions (immuneBodyMap
     # composition_sccomp_pipeline.R @ bf27f3c). Existing mappings win.
     new_disease_data_grouped <- tribble(
-      ~disease, ~disease_groups,
       ~disease, ~disease_groups,
 
       "dementia || Parkinson disease", "Neurodegenerative and Neurological Disorders",

@@ -1,60 +1,108 @@
-# Phoenix deployment notes (Phase 2B)
+# Phoenix deployment notes (Phase 2C)
 
-## Environment status (2026-12-02)
+## Environment status (2026-12-03)
 
 | Item | Value | Status |
 |------|-------|--------|
-| Production `use_R_env` | R **4.5.3**, brmDE **0.1.0** | Insufficient for brmDE 0.1.3 |
-| Site modules | R/4.2.3 … R/4.5.3-gfbf-2025b | **No R 4.6 module** |
-| Dedicated env (this phase) | conda `R46_brmDE` via `scripts/env/setup_R46_phoenix.sh` | Setup script prepared; activation documented |
-| brmDE pin | local `/home/a1237163/lab/chen/brmDE` @ `492fc89` (0.1.3) | Install into isolated `RLibs_R46_brmDE` |
-| CmdStan | 2.39.0 at `/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0` | Present; sampling **untested** in 2B |
-| Account | `saigencir003` | From existing crew scripts |
-| GLIBC / nanonext | Login `p2-log-2` fragile for crew | Master on compute/workflow node |
+| Production `use_R_env` | R **4.5.3**, brmDE **0.1.0** | Insufficient for brmDE 0.1.3; **do not modify** |
+| Dedicated env | conda `R46_brmDE` @ `~/miniconda3/envs/R46_brmDE` | **Working** |
+| R version | **4.6.2** | Verified |
+| Isolated libs | `/hpcfs/groups/.../chen/HPC_posterior/RLibs_R46_brmDE` | Verified |
+| brmDE | **0.1.3** from `/home/a1237163/lab/chen/brmDE` @ `492fc89c7c13f15e6cd02ac54a3377d0eded327b` | SHA stamped in `RLibs_R46_brmDE/brmDE_SOURCE_SHA.txt` |
+| CmdStan | **2.39.0** at group path (below) | Compile + sample OK |
+| Account | `saigencir003` | Use `-p icelake` for CPU pilots |
+| GLIBC | 2.28 | `libnsl` (conda) required to link `nanonext` |
 
-Policy: do **not** `module load R` for this campaign; do **not** write into production `R_env` libraries.
+Policy: do **not** `module load R`; do **not** write into production `R_env` libraries.
 
-## Activation (verified command once setup completes)
+## Working activation (verified)
 
 ```bash
 source /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
-Rscript -e 'R.version.string; packageVersion("brmDE"); cmdstanr::cmdstan_version()'
+# or from repo checkout:
+source scripts/env/activate_R46_phoenix.sh
+
+Rscript --vanilla -e 'R.version.string; packageVersion("brmDE"); packageVersion("crew"); cmdstanr::cmdstan_version()'
 ```
 
-First-time create (network required on a build-capable node):
+First-time / repair install (network; build-capable node):
 
 ```bash
-bash /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/setup_R46_phoenix.sh
+# libnsl is required before nanonext compiles on Phoenix
+conda install -y -p ~/miniconda3/envs/R46_brmDE -c conda-forge libnsl harfbuzz fribidi freetype
+bash scripts/env/setup_R46_phoenix.sh
+# If crew/nanonext still missing after setup:
+Rscript --vanilla .tmp/phase2c_install_minimal.R
+# Then with libnsl present:
+Rscript --vanilla -e 'install.packages(c("nanonext","mirai","crew","crew.cluster"))'
 ```
 
 ## Paths
 
 | Role | Path |
 |------|------|
-| Pipeline | `.../TAR_SCRIPTS` |
-| Input H5AD | `.../HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad` |
+| Pipeline | `/hpcfs/groups/.../chen/HPC_posterior/TAR_SCRIPTS` |
+| Input H5AD v2 | `/hpcfs/groups/.../chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad` |
 | Production campaign | `.../NEW_CELL_TYPE_V2A` |
-| Pilot campaign | `.../NEW_CELL_TYPE_V2A_PILOT` |
-| Isolated R libs | `/hpcfs/users/a1237163/local/RLibs_R46_brmDE` |
-| Disease mapping CSV | `config/resources/disease_data_grouped_further.csv` |
+| Pilot 1-gene | `.../NEW_CELL_TYPE_V2A_PILOT_1GENE` |
+| Pilot 5-gene | `.../NEW_CELL_TYPE_V2A_PILOT_5GENE` |
+| Isolated R libs | `/hpcfs/groups/.../chen/HPC_posterior/RLibs_R46_brmDE` |
+| CmdStan | `/hpcfs/groups/.../chen/HPC_posterior/cmdstan-2.39.0` |
+| TMPDIR | `/hpcfs/groups/.../chen/HPC_posterior/tmp_r46` |
+
+**Do not** keep CmdStan under `/hpcfs/users/a1237163/...` — user quota blocks PCH writes (`Disk quota exceeded`).
 
 ## Master vs workers
 
-- Run `batch_run.R` / `tar_make` master on a **compute or workflow-capable** session (not fragile login crew/nanonext).
-- Workers inherit env via Slurm `#SBATCH --export=ALL` plus `script_lines` that `source activate_R46_phoenix.sh` if needed.
-- Exporting `R_LIBS_USER` alone is **not** enough if the worker node must also activate conda for the R binary — document the full activation in crew `script_lines` before Phase 2C.
+- Submit `batch_run.R` master on a **compute node** (`sbatch -p icelake -A saigencir003 ...`), not login `p2-log-*`.
+- Crew Slurm `script_lines` include `source activate_R46_phoenix.sh` (via `slurm_script_lines()`).
+- Pilot YAML sets `slurm.partition: icelake` so workers inherit the same CPU partition as the master.
+- Verified worker inheritance separately with `.tmp/phase2c_smoke_crew_slurm.R` (worker logs under `.tmp/logs/phase2c_smoke_crew_worker_*.log`).
+- **Activate pitfall (fixed):** do not use `R --version | head` under `set -o pipefail` in `activate_R46_phoenix.sh` — SIGPIPE can abort crew workers intermittently.
+- **Crew host pitfall (fixed):** `nanonext::ip_addr()[1]` may be a link-local USB NIC (`169.254.*`) on some compute nodes; InfiniBand may be named `ibs1` not `ib0`. Controllers use `crew_listen_host()` (prefer `^ib*`, then `10.34.41.*` / `10.34.33.*`). Override with `POSTERIOR_HCA_CREW_HOST` if needed.
+
+## Pilot commands
+
+```bash
+source scripts/env/activate_R46_phoenix.sh
+cd /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+# Preflight (login OK; crew disabled)
+Rscript --vanilla batch_run.R --config config/phoenix_pilot_1gene.yml --cell-type plasma --preflight
+
+# Smoke (CmdStan + local targets + 1-worker crew on icelake)
+sbatch -p icelake scripts/phase2c_smoke_only.slurm
+
+# Single-gene then five-gene pilots (compute node; independent stores)
+sbatch -p icelake scripts/phase2c_1gene_only.slurm
+sbatch -p icelake scripts/phase2c_5gene_only.slurm
+```
+
+Gene IDs in pilot YAML are **Ensembl** (v2 H5AD has empty `rowData` / no symbols). Example: MZB1 = `ENSG00000170476`.
 
 ## Fitting cores vs Slurm CPUs
 
-| Setting | Default pilot |
-|---------|---------------|
+| Setting | Pilot |
+|---------|-------|
 | `model.fitting_cores` | 2 |
-| `model` chains | 2 |
-| brmDE threads/chain | `floor(fitting_cores / chains)` = 1 |
-| `elastic_multi_cores.cpus_per_task` | 2 (must be ≥ fitting_cores) |
+| chains | 2 (pilot MCMC profile) |
+| `elastic_multi_cores.cpus_per_task` | 2 |
+| workers | ≤4 |
 
-Production phoenix.yml previously requested 8 CPUs while only 2 chains ran — corrected to 2; Phase 2C may compare 2/4/8.
+## Package versions (Phase 2C verified)
 
-## Offline workers
-
-Packages and CmdStan must be local. No GitHub access on compute nodes for installs.
+| Package | Version |
+|---------|---------|
+| brmDE | 0.1.3 |
+| brms | 2.24.0 |
+| cmdstanr | 0.9.0 |
+| CmdStan | 2.39.0 |
+| targets | 1.12.1 |
+| tarchetypes | 0.14.2 |
+| crew | 1.3.3 |
+| crew.cluster | 0.4.0 |
+| nanonext | 1.10.4 |
+| tidytargets | 0.0.15 |
+| tidybulk | 2.3.4 |
+| zellkonverter | 1.24.0 |
+| tidyverse | 2.0.0 |

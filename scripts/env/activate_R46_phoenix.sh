@@ -12,7 +12,7 @@ CONDA_ROOT="${POSTERIOR_HCA_CONDA_ROOT:-${HOME}/miniconda3}"
 ENV_PREFIX="${POSTERIOR_HCA_R46_PREFIX:-${CONDA_ROOT}/envs/${ENV_NAME}}"
 PIPELINE_ROOT="${POSTERIOR_HCA_PIPELINE_ROOT:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS}"
 R46_LIBS="${POSTERIOR_HCA_R46_LIBS:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE}"
-CMDSTAN_DEFAULT="/hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0"
+CMDSTAN_DEFAULT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0"
 RENVIRON_CAMPAIGN="${PIPELINE_ROOT}/scripts/env/Renviron.R46_phoenix"
 
 if [[ ! -d "${ENV_PREFIX}" ]]; then
@@ -30,6 +30,8 @@ mkdir -p "${R46_LIBS}"
 # Critical: ignore ~/.Renviron / production R_LIBS_USER by pointing R_ENVIRON_USER
 # at the campaign Renviron. Use R --vanilla in install scripts.
 export R_ENVIRON_USER="${RENVIRON_CAMPAIGN}"
+# Ignore ~/.Rprofile on workers/masters unless caller overrides.
+export R_PROFILE_USER="${R_PROFILE_USER:-/dev/null}"
 export R_LIBS_USER="${R46_LIBS}"
 export R_LIBS="${R46_LIBS}"
 export CMDSTAN="${CMDSTAN:-${CMDSTAN_DEFAULT}}"
@@ -38,6 +40,13 @@ export DISEASE_GROUPS_FURTHER_CSV="${DISEASE_GROUPS_FURTHER_CSV:-${PIPELINE_ROOT
 
 unset CFLAGS CXXFLAGS FCFLAGS FFLAGS LDFLAGS PKG_CONFIG_PATH
 export PATH="${ENV_PREFIX}/bin:${PATH}"
+# libnsl required to link/load nanonext on Phoenix GLIBC 2.28 hosts
+export LIBRARY_PATH="${ENV_PREFIX}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+export LD_LIBRARY_PATH="${ENV_PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+mkdir -p /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
+export TMPDIR="${TMPDIR:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46}"
+export TMP="${TMP:-$TMPDIR}"
+export TEMP="${TEMP:-$TMPDIR}"
 
 if [[ -x "${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-cc" ]]; then
   export CC="${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-cc"
@@ -49,5 +58,6 @@ echo "Activated ${ENV_PREFIX}"
 echo "  R_ENVIRON_USER=${R_ENVIRON_USER}"
 echo "  R_LIBS_USER=${R_LIBS_USER}"
 echo "  CMDSTAN=${CMDSTAN}"
-R --version | head -1
+# Avoid `R --version | head` under `set -o pipefail` (SIGPIPE → non-zero → crew worker exit).
+Rscript --vanilla -e 'cat(R.version.string, "\n", sep = "")'
 Rscript --vanilla -e 'cat("R_LIBS_USER=", Sys.getenv("R_LIBS_USER"), "\n", sep=""); print(.libPaths())'

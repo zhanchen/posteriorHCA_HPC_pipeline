@@ -82,13 +82,23 @@ age_associated_contrast <- function(
   stopifnot(all(c("tissue_groups", "age_decade") %in% names(dat)))
   assay_col <- assay_column_name(dat)
 
-  draws_obs <- brms::posterior_linpred(fit, re_formula = NA, allow_new_levels = TRUE)
+  # Use the SAME offset for observed and reference profiles so Δ isolates age.
+  nd_obs <- dat
   nd_ref <- dat
   nd_ref$age_decade <- reference_age
-  if ("offset" %in% names(nd_ref)) nd_ref$offset <- 0
-  for (nm in c("dataset_id_altered", "dataset_id")) {
-    if (nm %in% names(nd_ref)) nd_ref[[nm]] <- NA
+  if ("offset" %in% names(dat)) {
+    nd_obs$offset <- 0
+    nd_ref$offset <- 0
   }
+  for (nm in c("dataset_id_altered", "dataset_id")) {
+    if (nm %in% names(nd_obs)) {
+      nd_obs[[nm]] <- NA
+      nd_ref[[nm]] <- NA
+    }
+  }
+  draws_obs <- brms::posterior_linpred(
+    fit, newdata = nd_obs, re_formula = NA, allow_new_levels = TRUE
+  )
   draws_ref <- brms::posterior_linpred(
     fit, newdata = nd_ref, re_formula = NA, allow_new_levels = TRUE
   )

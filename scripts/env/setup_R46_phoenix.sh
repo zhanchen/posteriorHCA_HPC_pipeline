@@ -38,8 +38,14 @@ else
 fi
 
 conda activate "${ENV_PREFIX}"
+# Phoenix GLIBC 2.28: nanonext links -lnsl
+conda install -y -p "${ENV_PREFIX}" -c conda-forge libnsl harfbuzz fribidi freetype || true
 mkdir -p "${R46_LIBS}"
 export R_LIBS_USER="${R46_LIBS}"
+export LIBRARY_PATH="${ENV_PREFIX}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+export LD_LIBRARY_PATH="${ENV_PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export PKG_CONFIG_PATH="${ENV_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+
 
 # Verify R version
 Rscript -e 'v <- getRversion(); cat(as.character(v), "\n"); if (v < "4.6.0") quit(status=2)'
@@ -57,15 +63,21 @@ Rscript -e "
   Sys.setenv(R_LIBS_USER='${R46_LIBS}')
   .libPaths(c('${R46_LIBS}', .libPaths()))
   if (!requireNamespace('pak', quietly=TRUE)) install.packages('pak', repos='https://cloud.r-project.org')
+  # Avoid tidyverse metapackage (textshaping/harfbuzz). Install crew stack + Bioc separately.
   pak::pak(c(
     'stan-dev/cmdstanr',
     'stemangiola/tidytargets',
     'stemangiola/tidybulk@979b92dd68',
     'stemangiola/tidySummarizedExperiment',
+    'nanonext', 'crew', 'crew.cluster',
+    'dplyr', 'tidyr', 'readr', 'purrr', 'stringr', 'forcats', 'tibble', 'ggplot2', 'cli', 'glue', 'yaml',
     'local::${BRMDE_SRC}'
   ))
   BiocManager <- if (requireNamespace('BiocManager', quietly=TRUE)) BiocManager else { install.packages('BiocManager', repos='https://cloud.r-project.org'); BiocManager }
-  BiocManager::install(c('SummarizedExperiment','HDF5Array','DelayedArray','zellkonverter','edgeR','limma'), ask=FALSE, update=FALSE)
+  BiocManager::install(c('SummarizedExperiment','HDF5Array','DelayedArray','SingleCellExperiment','zellkonverter','edgeR','limma','BiocParallel','rhdf5'), ask=FALSE, update=FALSE)
+  # Verify brmDE pin
+  sha <- system('git -C \"${BRMDE_SRC}\" rev-parse HEAD', intern=TRUE)
+  stopifnot(identical(sha, '${BRMDE_COMMIT}'))
 "
 
 echo "Setup finished. Activate with:"

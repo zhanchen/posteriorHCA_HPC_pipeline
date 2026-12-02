@@ -168,6 +168,43 @@ cell_type_output_dir <- function(cfg, cell_type) {
   )
 }
 
+#' Prefer a cluster-reachable IP for crew/mirai listen address on Phoenix.
+#' Override with env POSTERIOR_HCA_CREW_HOST when needed.
+#'
+#' Compute nodes may expose link-local USB NICs first (169.254.*) and name
+#' InfiniBand `ibs1` rather than `ib0`. Never advertise 169.254/16.
+crew_listen_host <- function() {
+  env <- Sys.getenv("POSTERIOR_HCA_CREW_HOST", unset = "")
+  if (nzchar(env)) {
+    return(env)
+  }
+  ips <- tryCatch(nanonext::ip_addr(), error = function(e) character())
+  if (!length(ips)) {
+    return(NULL)
+  }
+  nm <- names(ips)
+  if (!is.null(nm)) {
+    ib <- grep("^ib", nm, value = TRUE)
+    if (length(ib) && nzchar(ips[[ib[[1L]]]])) {
+      return(unname(ips[[ib[[1L]]]]))
+    }
+  }
+  # Drop link-local / APIPA
+  keep <- !grepl("^169\\.254\\.", as.character(ips))
+  ips2 <- ips[keep]
+  if (!length(ips2)) {
+    return(unname(ips[[1L]]))
+  }
+  # Prefer Phoenix IB fabric then Ethernet fabric
+  for (pat in c("^10\\.34\\.41\\.", "^10\\.34\\.33\\.", "^10\\.34\\.")) {
+    hit <- grepl(pat, as.character(ips2))
+    if (any(hit)) {
+      return(unname(ips2[[which(hit)[[1L]]]]))
+    }
+  }
+  unname(ips2[[1L]])
+}
+
 slurm_script_lines <- function(cfg) {
   lines <- character()
   if (!is_placeholder(cfg$slurm_account)) {
@@ -175,6 +212,18 @@ slurm_script_lines <- function(cfg) {
   }
   if (!is.null(cfg$slurm_partition) && !is_placeholder(cfg$slurm_partition)) {
     lines <- c(lines, paste0("#SBATCH -p ", cfg$slurm_partition))
+  }
+  lines <- c(lines, "#SBATCH --export=ALL")
+  # Ensure crew workers activate the same isolated R env as the master
+  act <- cfg$r_env$activate %||% cfg$raw$r_env$activate %||% NULL
+  if (!is.null(act) && !is_placeholder(act) && nzchar(act)) {
+    lines <- c(
+      lines,
+      paste0("source ", act),
+      "export R_MAKEVARS_USER=/dev/null",
+      # Ignore user ~/.Rprofile on workers (can alter libPaths / delay dial)
+      "export R_PROFILE_USER=/dev/null"
+    )
   }
   extra <- cfg$slurm_extra_script_lines %||% character()
   if (length(extra)) {
@@ -184,6 +233,45 @@ slurm_script_lines <- function(cfg) {
     lines <- "#SBATCH -A <ACCOUNT>"
   }
   paste(lines, collapse = "\n")
+}
+
+#' Fail-closed pilot configuration checks (Phase 2C).
+validate_pilot_config <- function(cfg, cell_type_list) {
+  problems <- character()
+  is_pilot <- grepl("PILOT|pilot", cfg$output_root %||% "") ||
+    grepl("PILOT|pilot", cfg$version_prefix %||% "") ||
+    !is.null(cfg$raw$pilot)
+  if (!isTRUE(is_pilot)) {
+    return(list(ok = TRUE, problems = character(), is_pilot = FALSE))
+  }
+  gl <- cfg$pilot$gene_list %||% cfg$raw$pilot$gene_list
+  lim <- cfg$pilot$gene_limit %||% cfg$raw$pilot$gene_limit
+  pct <- cfg$pilot$cell_type %||% cfg$raw$pilot$cell_type
+  if (is.null(gl) || !length(gl) || all(!nzchar(as.character(gl)))) {
+    problems <- c(problems, "pilot.gene_list must be a non-empty explicit gene list")
+  }
+  if (is.null(lim) || !is.finite(as.numeric(lim)) || as.numeric(lim) <= 0) {
+    problems <- c(problems, "pilot.gene_limit must be a positive number")
+  }
+  if (length(cell_type_list) != 1L) {
+    problems <- c(problems, "pilot runs must select exactly one cell type")
+  }
+  if (!is.null(pct) && nzchar(as.character(pct)[[1]]) &&
+      length(cell_type_list) == 1L &&
+      !identical(as.character(cell_type_list[[1]]), as.character(pct))) {
+    problems <- c(
+      problems,
+      paste0(
+        "requested cell type '", cell_type_list[[1]],
+        "' != pilot.cell_type '", pct, "'"
+      )
+    )
+  }
+  workers <- cfg$controllers$elastic_multi_cores$workers %||% Inf
+  if (is.finite(as.numeric(workers)) && as.numeric(workers) > 4) {
+    problems <- c(problems, "pilot elastic_multi_cores.workers must be <= 4")
+  }
+  list(ok = !length(problems), problems = problems, is_pilot = TRUE)
 }
 
 controller_defaults <- function() {

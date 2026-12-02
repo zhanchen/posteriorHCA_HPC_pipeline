@@ -40,7 +40,8 @@ if (is.null(.pipeline_cfg)) {
 }
 
 if (!exists("slurm_script_lines", mode = "function") ||
-    !exists("merge_controller", mode = "function")) {
+    !exists("merge_controller", mode = "function") ||
+    !exists("crew_listen_host", mode = "function")) {
   source(
     file.path(
       .pipeline_cfg$pipeline_root %||% dirname(normalizePath(".")),
@@ -81,6 +82,7 @@ if (!exists("slurm_script_lines", mode = "function") ||
 .gene_limit <- .pipeline_cfg$raw$pilot$gene_limit %||% .pipeline_cfg$pilot$gene_limit %||% NULL
 .gene_list <- .pipeline_cfg$raw$pilot$gene_list %||% .pipeline_cfg$pilot$gene_list %||% NULL
 .slurm_lines <- slurm_script_lines(.pipeline_cfg)
+.crew_host <- crew_listen_host()
 .use_crew <- isTRUE(.pipeline_cfg$use_crew %||% TRUE)
 .cue_mode <- .pipeline_cfg$tar_cue_mode %||% "never"
 .ctrl_mini <- merge_controller("elastic_mini", .pipeline_cfg$controllers$elastic_mini)
@@ -92,6 +94,7 @@ cli::cli_alert_info("targets pipeline cell type: {cur_ct}")
 cli::cli_alert_info("pseudobulk h5ad: {.path {(.hdf5_abs)}}")
 cli::cli_alert_info("edit_covariates: {.path {(.edit_cov_abs)}}")
 cli::cli_alert_info("crew/slurm: {(.use_crew)}; cue_mode: {(.cue_mode)}")
+cli::cli_alert_info("crew listen host: {.val {(.crew_host %||% 'default')}}")
 
 # cell type:
 # [1] "b naive"         "cd14 mono"       "cd16 mono"       "cd4 naive"
@@ -113,7 +116,19 @@ cli::cli_alert_info("crew/slurm: {(.use_crew)}; cue_mode: {(.cue_mode)}")
 tar_script_expr <-
   substitute({
     tar_script({
-      library(tidyverse)
+      # Prefer component packages; tidyverse meta is optional (harfbuzz-sensitive)
+      if (requireNamespace("tidyverse", quietly = TRUE)) {
+        library(tidyverse)
+      } else {
+        library(dplyr)
+        library(tidyr)
+        library(purrr)
+        library(tibble)
+        library(stringr)
+        library(readr)
+        library(forcats)
+        library(ggplot2)
+      }
       library(targets)
       library(tarchetypes)
       library(glue)
@@ -141,10 +156,12 @@ tar_script_expr <-
         
         # debug = "estimates_chunk",  # forces estimates_chunk to cue=always (full re-fit). Comment out for production runs.
         
-        controller = if (isTRUE(USE_CREW)) crew_controller_group(
+        controller = if (isTRUE(USE_CREW)) {
+          crew_controller_group(
           crew_controller_slurm(
             name = "elastic_mini",
             workers = CTRL_MINI$workers,
+            host = CREW_HOST,
             tasks_max = CTRL_MINI$tasks_max,
             seconds_idle = CTRL_MINI$seconds_idle,
             seconds_interval = CTRL_MINI$seconds_interval,
@@ -160,6 +177,7 @@ tar_script_expr <-
           crew_controller_slurm(
             name = "elastic_multi_cores",
             workers = CTRL_MULTI$workers,
+            host = CREW_HOST,
             tasks_max = CTRL_MULTI$tasks_max,
             seconds_idle = CTRL_MULTI$seconds_idle,
             crashes_max = CTRL_MULTI$crashes_max,
@@ -174,6 +192,7 @@ tar_script_expr <-
           crew_controller_slurm(
             name = "elastic_big_mem",
             workers = CTRL_BIG$workers,
+            host = CREW_HOST,
             tasks_max = CTRL_BIG$tasks_max,
             seconds_idle = CTRL_BIG$seconds_idle,
             crashes_max = CTRL_BIG$crashes_max,
@@ -188,6 +207,7 @@ tar_script_expr <-
           crew_controller_slurm(
             name = "elastic_big_30_cores",
             workers = CTRL_30$workers,
+            host = CREW_HOST,
             tasks_max = CTRL_30$tasks_max,
             seconds_idle = CTRL_30$seconds_idle,
             crashes_max = CTRL_30$crashes_max,
@@ -199,7 +219,8 @@ tar_script_expr <-
               verbose = T
             )
           )
-        ) else NULL
+        )
+        } else NULL
       )
       
       
@@ -236,25 +257,84 @@ tar_script_expr <-
             
             # Clean row names early to avoid indexing issues
             rownames(se) = se %>% rownames() %>% str_remove('_X$')
+
+            # Sample-level QC: report and collapse duplicate sample_id in the
+            # delivered v2 input (do not modify the source H5AD). Keep first hit.
+            sid0 <- as.character(SummarizedExperiment::colData(se)$sample_id)
+            if (anyNA(sid0) || any(!nzchar(sid0))) {
+              stop("Missing/empty sample_id in pseudobulk colData", call. = FALSE)
+            }
+            if (anyDuplicated(sid0)) {
+              dups0 <- unique(sid0[duplicated(sid0)])
+              cli::cli_alert_warning(
+                "Input has {length(dups0)} duplicated sample_id value(s) for {target_cell_type}; e.g. {paste(utils::head(dups0, 5), collapse = ', ')}. Keeping first column per sample_id."
+              )
+              keep0 <- !duplicated(sid0)
+              se <- se[, keep0, drop = FALSE]
+            }
             
-            tbl = se %>% colData() %>% as_tibble() %>%
-              mutate(cell_type = cell_type_unified_ensemble) %>%
-              edit_covariates()
+            # Ensure helpers are present on crew workers even if global export misses them.
+            source(EDIT_COV_ABS, local = FALSE)
+            source(MODEL_SPEC_ABS, local = FALSE)
+            # Call edit_covariates by name (not only via %>% ) so targets
+            # global-dependency detection serialises it to crew workers.
+            tbl = SummarizedExperiment::colData(se) %>% as_tibble() %>%
+              mutate(cell_type = cell_type_unified_ensemble)
+            tbl <- edit_covariates(tbl)
             
             cli::cli_alert_info("\n Edit metadata...\n")
             
-            se <- se %>%
-              select(-(
-                intersect(se %>% colData() %>% colnames(), tbl %>% colnames()) %>%
-                  setdiff('sample_id')
-              )) %>%
-              inner_join(tbl, copy = T)
+            # Explicit colData join — do not use dplyr::inner_join on SE
+            # (can dispatch to tibble and strip SummarizedExperiment).
+            n_before_join <- ncol(se)
+            cd <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
+            if (!("sample_id" %in% names(cd))) {
+              stop("pseudobulk colData lacks sample_id", call. = FALSE)
+            }
+            cd$sample_id <- as.character(cd$sample_id)
+            tbl$sample_id <- as.character(tbl$sample_id)
+            drop_cols <- setdiff(intersect(names(cd), names(tbl)), "sample_id")
+            if (length(drop_cols)) {
+              cd <- cd[, setdiff(names(cd), drop_cols), drop = FALSE]
+            }
+            cd2 <- dplyr::inner_join(cd, tbl, by = "sample_id")
+            if (anyDuplicated(cd2$sample_id)) {
+              dups <- unique(cd2$sample_id[duplicated(cd2$sample_id)])
+              stop(
+                "Metadata join multiplied samples: duplicated sample_id e.g. ",
+                paste(utils::head(dups, 5), collapse = ", "),
+                call. = FALSE
+              )
+            }
+            # Keep assay column order; drop samples missing from edited metadata
+            ord <- match(as.character(SummarizedExperiment::colData(se)$sample_id), cd2$sample_id)
+            keep <- which(!is.na(ord))
+            if (!length(keep)) {
+              stop("Metadata join retained zero samples", call. = FALSE)
+            }
+            if (length(keep) < n_before_join) {
+              cli::cli_alert_warning(
+                "Metadata join dropped samples: before={n_before_join} after={length(keep)}"
+              )
+            }
+            se <- se[, keep, drop = FALSE]
+            cd2 <- cd2[ord[keep], , drop = FALSE]
+            rownames(cd2) <- colnames(se)
+            SummarizedExperiment::colData(se) <- S4Vectors::DataFrame(cd2, check.names = FALSE)
+            n_after_join <- ncol(se)
+            if (as.integer(n_after_join) > as.integer(n_before_join)) {
+              stop(
+                "Metadata join multiplied samples: before=", n_before_join,
+                " after=", n_after_join, call. = FALSE
+              )
+            }
+            if (!inherits(se, "SummarizedExperiment")) {
+              stop("SE class lost during metadata join", call. = FALSE)
+            }
             
-            cli::cli_alert_info(
-              se %>% colData() %>% as_tibble() %>% is.na() %>% colSums() %>% {
-                .[. > 0]
-              } %>% names() %>% paste0(collapse  = ' ; ') %>% paste0('\nNA columns: ', .)
-            )
+            cd_se <- as.data.frame(SummarizedExperiment::colData(se))
+            na_cols <- names(which(colSums(is.na(cd_se)) > 0))
+            cli::cli_alert_info("\nNA columns: {paste(na_cols, collapse = ' ; ')}")
             
             cli::cli_alert_info("\n Filter samples that have enough genes > 0 but not too many ...\n")
             # Filter common genes
@@ -262,7 +342,7 @@ tar_script_expr <-
             
             # Filter samples that have enough genes > 0 but not too many
             samples_with_right_number_of_detected_genes =
-              (se |> assay() > 0) |>
+              (SummarizedExperiment::assay(se) > 0) |>
               colSums() |>
               divide_by(nrow(se)) |>
               dplyr::between(0.1, 1)
@@ -274,7 +354,7 @@ tar_script_expr <-
             # Use ONE gene universe for mean library size and per-sample library
             # sizes (Phase 2B review: previously mean used ~2000 random genes
             # while candidates used all genes — not comparable).
-            counts_mat <- assay(se, "counts")
+            counts_mat <- SummarizedExperiment::assay(se, "counts")
             n_genes <- nrow(counts_mat)
             set.seed(1L)
             gene_idx <- if (n_genes > 2000L) {
@@ -296,23 +376,28 @@ tar_script_expr <-
             saveRDS(reference_sample, file = reference_path)
             cli::cli_alert_info("\nReference sample saved: {file.exists(reference_path)}")
             
-            design =
-              se |>
-              
-              # Discretise the age for the following operation
-              # mutate(is_old_individual = age_days > 50 * 365) |>
-              
-              # This is to resolve some confounders to preserve the genes.
-              # In this case we care about data variability, not the actual meaning of the variables
-              resolve_complete_confounders_of_non_interest(sex, age_decade) |>
-              colData() |>
-              droplevels() |>
-              model.matrix( ~ sex___altered + age_decade___altered, data = _)
+            # Explicit SE methods: avoid piping tibbles into S4 colData()
+            # (worker failure: colData on tbl_df after resolve_complete_confounders).
+            # Keep NSE via pipe into the namespaced tidybulk verb.
+            se_for_design <- se |>
+              tidybulk::resolve_complete_confounders_of_non_interest(sex, age_decade)
+            if (!inherits(se_for_design, "SummarizedExperiment")) {
+              stop(
+                "resolve_complete_confounders_of_non_interest did not return a SummarizedExperiment; got ",
+                paste(class(se_for_design), collapse = "/"),
+                call. = FALSE
+              )
+            }
+            cd_design <- droplevels(as.data.frame(SummarizedExperiment::colData(se_for_design)))
+            design <- stats::model.matrix(
+              ~ sex___altered + age_decade___altered,
+              data = cd_design
+            )
             
             h <- hat(design)
             MinSampleSize <- 1 / max(h)
             
-            counts_matrix <- assay(se, "counts")
+            counts_matrix <- SummarizedExperiment::assay(se, "counts")
             lib.size <- colSums(counts_matrix)
             CPM <- edgeR::cpm(counts_matrix, lib.size = lib.size)
             
@@ -413,12 +498,18 @@ tar_script_expr <-
             "tidybulk",
             "HDF5Array",
             "tidySummarizedExperiment",
+            "SummarizedExperiment",
+            "S4Vectors",
+            "zellkonverter",
+            "edgeR",
             "magrittr",
             "tibble",
+            "tidyr",
             "forcats",
             "readr",
             "stringr",
             "dplyr",
+            "purrr",
             "brmDE",
             "cli"
           ),
@@ -445,14 +536,35 @@ tar_script_expr <-
           {
             feats <- pseudobulk_sample |>
               distinct(.feature)
-            # Bounded pilot: explicit gene list and/or gene_limit (never expand silently)
-            if (!is.null(GENE_LIST) && length(GENE_LIST) > 0) {
-              feats <- feats |> filter(.feature %in% GENE_LIST)
-              cli::cli_alert_info("Pilot gene_list filter: {nrow(feats)} genes retained")
+            # Bounded pilot: explicit gene list AFTER preprocessing (never expand silently)
+            # Bind substituted constants to locals (cli glue cannot see symbols inside strings).
+            gene_list <- GENE_LIST
+            gene_limit <- GENE_LIMIT
+            if (!is.null(gene_list) && length(gene_list) > 0) {
+              want <- unique(as.character(gene_list))
+              have <- as.character(feats$.feature)
+              missing <- setdiff(want, have)
+              if (length(missing)) {
+                stop(
+                  "Pilot gene_list contains ", length(missing),
+                  " gene(s) absent after preprocessing: ",
+                  paste(utils::head(missing, 10), collapse = ", "),
+                  call. = FALSE
+                )
+              }
+              feats <- feats |> filter(.feature %in% want)
+              # Preserve requested order
+              feats <- feats[match(want, feats$.feature), , drop = FALSE]
+              cli::cli_alert_info("Pilot gene_list: {nrow(feats)} / {length(want)} matched")
             }
-            if (!is.null(GENE_LIMIT) && is.finite(GENE_LIMIT) && GENE_LIMIT > 0) {
-              feats <- feats |> dplyr::slice_head(n = as.integer(GENE_LIMIT))
-              cli::cli_alert_info("Pilot gene_limit={GENE_LIMIT}: {nrow(feats)} genes")
+            if (!is.null(gene_limit) && is.finite(gene_limit) && gene_limit > 0) {
+              if (nrow(feats) > as.integer(gene_limit)) {
+                feats <- feats |> dplyr::slice_head(n = as.integer(gene_limit))
+              }
+              cli::cli_alert_info("Pilot gene_limit={gene_limit}: {nrow(feats)} genes")
+            }
+            if (!nrow(feats)) {
+              stop("No genes left after pilot filters", call. = FALSE)
             }
             feats |>
               group_by(.feature) |>
@@ -481,6 +593,8 @@ tar_script_expr <-
         tar_target(
           estimates_chunk,
           {
+            source(MODEL_SPEC_ABS, local = FALSE)
+            source(GENE_STATUS_ABS, local = FALSE)
             feature_df |>
               mutate(se = map(.feature, ~ pseudobulk_sample[.x, , drop = FALSE])) |>
               mutate(
@@ -549,22 +663,61 @@ tar_script_expr <-
         # Age monotonic contrasts + tissue adjustment (fixed-effect tissue model)
         tar_target(
           hypothesis_age_monotonic_and_adjust_tissue,
+          {
+          source(GENE_STATUS_ABS, local = FALSE)
+          source(ADJUST_EXPR_ABS, local = FALSE)
+          source(FIT_AGE_ABS, local = FALSE)
+          source(CONTRAST_UTILS_ABS, local = FALSE)
           estimates_chunk |>
             mutate(
-              hypothesis_age_status = map2(.feature, brms_fit, function(feat, x) {
+              age_bundle = map2(.feature, brms_fit, function(feat, x) {
                 if (is.null(x)) {
-                  return(record_gene_status(feat, "hypothesis_age", "skipped", "no brms_fit"))
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "hypothesis_age", "skipped", "no brms_fit")
+                  ))
                 }
-                with_gene_status(feat, "hypothesis_age", fit_to_age_monotonic_changes(x))$status
+                with_gene_status(feat, "hypothesis_age", fit_to_age_monotonic_changes(x))
               }),
-              hypothesis_age_monotonic = map2(.feature, brms_fit, function(feat, x) {
-                if (is.null(x)) return(NULL)
-                with_gene_status(feat, "hypothesis_age", fit_to_age_monotonic_changes(x))$value
+              tissue_bundle = map2(.feature, brms_fit, function(feat, x) {
+                if (is.null(x)) {
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "hypothesis_tissue", "skipped", "no brms_fit")
+                  ))
+                }
+                with_gene_status(feat, "hypothesis_tissue", hypothesis_tissue_fixed_effects(x))
               }),
-              summary_tissue = map2(.feature, brms_fit, function(feat, x) {
-                if (is.null(x)) return(NULL)
-                with_gene_status(feat, "hypothesis_tissue", hypothesis_tissue_fixed_effects(x))$value
+              adjust_tissue_bundle = map2(.feature, brms_fit, function(feat, x) {
+                if (is.null(x)) {
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "adjust_tissue", "skipped", "no brms_fit")
+                  ))
+                }
+                al <- align_sample_ids(x, pseudobulk_sample_id)
+                if (!isTRUE(al$ok)) {
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "adjust_tissue", "error", al$message)
+                  ))
+                }
+                res <- with_gene_status(feat, "adjust_tissue", {
+                  adjust_tissue(x, sample_ids = al$sample_ids, offset_reference = 0)
+                })
+                if (!is.null(res$value)) {
+                  res$value <- dplyr::select(
+                    res$value, adjusted___Estimate, dplyr::any_of("sample_id")
+                  )
+                }
+                res
               }),
+              hypothesis_age_status = map(age_bundle, "status"),
+              hypothesis_age_monotonic = map(age_bundle, "value"),
+              hypothesis_tissue_status = map(tissue_bundle, "status"),
+              summary_tissue = map(tissue_bundle, "value"),
+              adjust_tissue_status = map(adjust_tissue_bundle, "status"),
+              brms_fit_adjusted_tissue_estimate = map(adjust_tissue_bundle, "value"),
               Rhat_tissue = map_dbl(brms_fit, function(x) {
                 if (is.null(x)) return(NA_real_)
                 sm <- tryCatch(summary(x), error = function(e) NULL)
@@ -573,19 +726,12 @@ tar_script_expr <-
                 hit <- grepl("tissue_groups", rn)
                 if (!any(hit)) return(NA_real_)
                 max(sm$fixed[hit, "Rhat"], na.rm = TRUE)
-              }),
-              brms_fit_adjusted_tissue_estimate = map2(.feature, brms_fit, function(feat, x) {
-                if (is.null(x)) return(NULL)
-                al <- align_sample_ids(x, pseudobulk_sample_id)
-                sid <- if (isTRUE(al$ok)) al$sample_ids else NULL
-                res <- with_gene_status(feat, "adjust_tissue", {
-                  adjust_tissue(x, sample_ids = sid, offset_reference = 0)
-                })
-                if (is.null(res$value)) return(NULL)
-                dplyr::select(res$value, adjusted___Estimate, dplyr::any_of("sample_id"))
               })
             ) |>
-            select(-brms_fit),
+            select(
+              -brms_fit, -age_bundle, -tissue_bundle, -adjust_tissue_bundle
+            )
+          },
           pattern = map(estimates_chunk),
           packages = c(
             "brmDE",
@@ -602,20 +748,26 @@ tar_script_expr <-
         
         tar_target(
           hypothesis_sex_differ_at_decades,
+          {
+          source(GENE_STATUS_ABS, local = FALSE)
+          source(FIT_SEX_ABS, local = FALSE)
+          source(CONTRAST_UTILS_ABS, local = FALSE)
           estimates_chunk |>
             mutate(
-              hypothesis_sex_status = map2(.feature, brms_fit, function(feat, x) {
+              sex_bundle = map2(.feature, brms_fit, function(feat, x) {
                 if (is.null(x)) {
-                  return(record_gene_status(feat, "hypothesis_sex", "skipped", "no brms_fit"))
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "hypothesis_sex", "skipped", "no brms_fit")
+                  ))
                 }
-                with_gene_status(feat, "hypothesis_sex", fit_to_sex_differ_at_decades(x))$status
+                with_gene_status(feat, "hypothesis_sex", fit_to_sex_differ_at_decades(x))
               }),
-              hypothesis_sex_differ_at_decades = map2(.feature, brms_fit, function(feat, x) {
-                if (is.null(x)) return(NULL)
-                with_gene_status(feat, "hypothesis_sex", fit_to_sex_differ_at_decades(x))$value
-              })
+              hypothesis_sex_status = map(sex_bundle, "status"),
+              hypothesis_sex_differ_at_decades = map(sex_bundle, "value")
             ) |>
-            select(-brms_fit),
+            select(-brms_fit, -sex_bundle)
+          },
           pattern = map(estimates_chunk),
           packages = c(
             "brms",
@@ -633,32 +785,40 @@ tar_script_expr <-
         # Estimand A (age/sex structure retained). Estimand B is age_associated_contrast().
         tar_target(
           adjust_age,
+          {
+          source(GENE_STATUS_ABS, local = FALSE)
+          source(ADJUST_EXPR_ABS, local = FALSE)
           estimates_chunk |>
             mutate(
-              adjust_age_status = map2(.feature, brms_fit, function(feat, x) {
+              adjust_bundle = map2(.feature, brms_fit, function(feat, x) {
                 if (is.null(x)) {
-                  return(record_gene_status(feat, "adjust_age", "skipped", "no brms_fit"))
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "adjust_age", "skipped", "no brms_fit")
+                  ))
                 }
                 al <- align_sample_ids(x, pseudobulk_sample_id)
                 if (!isTRUE(al$ok)) {
-                  return(record_gene_status(feat, "adjust_age", "error", al$message))
+                  return(list(
+                    value = NULL,
+                    status = record_gene_status(feat, "adjust_age", "error", al$message)
+                  ))
                 }
-                with_gene_status(feat, "adjust_age", {
-                  adjust_age_effect(x, sample_ids = al$sample_ids, offset_reference = 0)
-                })$status
-              }),
-              brms_fit_adjusted_age_estimate = map2(.feature, brms_fit, function(feat, x) {
-                if (is.null(x)) return(NULL)
-                al <- align_sample_ids(x, pseudobulk_sample_id)
-                if (!isTRUE(al$ok)) return(NULL)
                 res <- with_gene_status(feat, "adjust_age", {
                   adjust_age_effect(x, sample_ids = al$sample_ids, offset_reference = 0)
                 })
-                if (is.null(res$value)) return(NULL)
-                dplyr::select(res$value, adjusted___Estimate, dplyr::any_of("sample_id"))
-              })
+                if (!is.null(res$value)) {
+                  res$value <- dplyr::select(
+                    res$value, adjusted___Estimate, dplyr::any_of("sample_id")
+                  )
+                }
+                res
+              }),
+              adjust_age_status = map(adjust_bundle, "status"),
+              brms_fit_adjusted_age_estimate = map(adjust_bundle, "value")
             ) |>
-            select(-brms_fit),
+            select(-brms_fit, -adjust_bundle)
+          },
           pattern = map(estimates_chunk),
           packages = c(
             "brmDE",
@@ -691,6 +851,7 @@ tar_script_expr <-
     CONTRAST_UTILS_ABS = .contrast_utils_abs,
     GENE_STATUS_ABS = .gene_status_abs,
     SLURM_LINES = .slurm_lines,
+    CREW_HOST = .crew_host,
     USE_CREW = .use_crew,
     CUE_MODE = .cue_mode,
     CTRL_MINI = .ctrl_mini,

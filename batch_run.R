@@ -10,7 +10,15 @@
 #   bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma'
 
 library(targets)
-library(tidyverse)
+# Avoid tidyverse metapackage (textshaping/harfbuzz) — load components used here
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(readr)
+  library(purrr)
+  library(tibble)
+  library(stringr)
+})
 library(cli)
 library(glue)
 
@@ -69,6 +77,20 @@ cell_type_list <- select_cell_types(
   from_manifest = args$from_manifest,
   manifest_path = cfg$manifest_path
 )
+
+# Pilot fail-closed guards (before any fitting branches)
+pilot_check <- validate_pilot_config(cfg, cell_type_list)
+if (isTRUE(pilot_check$is_pilot) && !isTRUE(pilot_check$ok)) {
+  stop(paste(pilot_check$problems, collapse = "\n"), call. = FALSE)
+}
+# Refuse falling back to v1 H5AD
+if (grepl("_v1\\.h5ad$|pseudobulk_se\\.h5ad$", cfg$input_h5ad) &&
+    grepl("V2A|PILOT", cfg$version_prefix)) {
+  stop(
+    "Refusing v1/legacy H5AD for V2A/pilot campaign: ", cfg$input_h5ad,
+    call. = FALSE
+  )
+}
 
 cli_h1("posteriorHCA batch_run")
 cli_alert_info("site: {cfg$site}")
@@ -147,6 +169,10 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
     cli_alert_info(
       "Preflight does not launch tar_make / crew sampling. static_ok={script_ok}; graph_ok={graph_ok}"
     )
+    if (!isTRUE(script_ok) || !isTRUE(graph_ok)) {
+      cli_alert_danger("Preflight FAILED")
+      quit(save = "no", status = 1)
+    }
   }
 
   cli_alert_success("Dry-run complete (no production sampling).")
@@ -186,13 +212,52 @@ for (cur_ct in cell_type_list) {
     source(script_path, local = FALSE)
     tar_option_set(debug = character(0))
 
+    store_path <- file.path(cur_path, cfg$store_name)
     tar_make_with_crew_watchdog(
-      store = file.path(cur_path, cfg$store_name),
+      store = store_path,
       idle_minutes = cfg$watchdog$idle_minutes %||% 120,
       poll_seconds = cfg$watchdog$poll_seconds %||% 600,
       max_restarts = cfg$watchdog$max_restarts %||% 3,
       callr_function = NULL
     )
+
+    # Pilot completion requires valid gene outputs, not merely tar_make exit
+    if (isTRUE(pilot_check$is_pilot)) {
+      est <- tryCatch(
+        targets::tar_read(estimates_chunk, store = store_path),
+        error = function(e) e
+      )
+      if (inherits(est, "error") || is.null(est) || !nrow(est)) {
+        stop("Pilot completion check failed: estimates_chunk missing/empty", call. = FALSE)
+      }
+      n_ok <- 0L
+      n_err <- 0L
+      if ("gene_status" %in% names(est)) {
+        sts <- dplyr::bind_rows(est$gene_status)
+        n_ok <- sum(sts$status == "ok", na.rm = TRUE)
+        n_err <- sum(sts$status == "error", na.rm = TRUE)
+        readr::write_csv(
+          sts,
+          file.path(cur_path, "pilot_gene_status.csv")
+        )
+      } else {
+        n_ok <- sum(!vapply(est$brms_fit, is.null, logical(1)))
+        n_err <- sum(vapply(est$brms_fit, is.null, logical(1)))
+      }
+      want_n <- length(unique(as.character(cfg$pilot$gene_list %||% character())))
+      if (want_n > 0L && n_ok != want_n) {
+        stop(
+          glue(
+            "Pilot invalid: expected {want_n} successful gene fits, got ok={n_ok} error={n_err}"
+          ),
+          call. = FALSE
+        )
+      }
+      if (n_err > 0L) {
+        stop(glue("Pilot has {n_err} failed gene fit(s)"), call. = FALSE)
+      }
+      cli_alert_success("Pilot output validation OK: {n_ok} gene fits")
+    }
 
     cli_alert_success(glue("{cur_ct} ALL done!"))
     done_list <- append(done_list, cur_ct)

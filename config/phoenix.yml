@@ -90,7 +90,7 @@ controllers:
 r_env:
   # brmDE 0.1.3 requires R >= 4.6. use_R_env is R 4.5.3 (insufficient).
   activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
-  cmdstan_path: /hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
+  cmdstan_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0
   notes: >
     Do not use module load R. Use scripts/env/activate_R46_phoenix.sh.
     Workers must inherit the same conda env / R_LIBS via Slurm export.

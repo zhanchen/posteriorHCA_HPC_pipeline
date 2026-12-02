@@ -31,7 +31,7 @@ model:
 
 slurm:
   account: saigencir003
-  partition: null
+  partition: icelake
   extra_script_lines: []
 
 targets:
@@ -85,7 +85,7 @@ controllers:
 
 r_env:
   activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
-  cmdstan_path: /hpcfs/users/a1237163/R/.cmdstan/cmdstan-2.39.0
+  cmdstan_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0
   notes: >
     Pilot uses dedicated R>=4.6 env. Master on compute/workflow node.
 
