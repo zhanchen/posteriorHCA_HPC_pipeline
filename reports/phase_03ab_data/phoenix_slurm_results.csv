@@ -1,0 +1,7 @@
+run,job_ids,remote_kind,remote,n_tasks,n_done,duplicate_execution,exit,notes
+multi_coord_github_blocked,"17192429-17192431",github_ssh,git@github.com:zhanchen/posteriorHCA_registry.git,10,0,NA,CANCELLED,compute nodes cannot reach github.com
+multi_coord_groupfs,"17192435-17192437",group_fs_bare,group FS bare registry,10,10,no,0,3+3+4 split; attempt=1; unique claim_ids
+interrupt_cancel,17192439,group_fs_bare,group FS bare registry,2,1,no,CANCELLED,int_a done; int_b left running
+authorised_recovery_finish,17192440,group_fs_bare,group FS bare registry,1,1,no,0,int_b attempt=2 after verified release
+login_github_probe,login,github_ssh,git@github.com:zhanchen/posteriorHCA_registry.git,1,1,no,0,login_probe done from login node
+net_probe,17192432,NA,NA,NA,NA,NA,0,ssh 22 and 443 timeout on compute

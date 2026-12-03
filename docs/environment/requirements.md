@@ -1,45 +1,46 @@
-# Platform-independent environment requirements (Phase 2B)
+# Platform-independent environment requirements (Phase 3A)
 
-## Source pins
+Phoenix R46_brmDE is the **reference software stack**. Other sites must match these pins before distributed execution.
 
-| Package | Required | Proposed / source | Phoenix 2B status |
-|---------|----------|-------------------|-------------------|
-| **brmDE** | 0.1.3 API | GitHub / local `@ 492fc89` | Install into isolated R46 lib (complete before 2C) |
-| tidytargets | ≥ 0.0.13 | `stemangiola/tidytargets` | Untested on R 4.6 |
-| tidybulk | ≥ 2.3.4 | `@979b92dd68` | Untested on R 4.6 |
-| tidySummarizedExperiment | remotes | `stemangiola/tidySummarizedExperiment` | Untested on R 4.6 |
+## Source pins (validated on Phoenix 2026-12-04)
 
-## Language / core
+| Component | Required | Source / pin | Notes |
+|-----------|----------|--------------|-------|
+| **R** | **4.6.2** | conda `r-base=4.6.2` | Hard Depends of brmDE 0.1.3 |
+| **brmDE** | **0.1.3** | local / Git `@ 492fc89` (`492fc89c7c13f15e6cd02ac54a3377d0eded327b`) | Stamp `RLibs_R46_brmDE/brmDE_SOURCE_SHA.txt` |
+| **brms** | **2.24.0** | CRAN | |
+| **cmdstanr** | **0.9.0** | `stan-dev/cmdstanr@v0.9.0` (`da99e2ba…`) | |
+| **CmdStan** | **2.40.0** | group FS install | 2.39.0 retained for rollback on Phoenix |
+| tidytargets | 0.0.15 | `stemangiola/tidytargets` @ `5865ac57…` | |
+| tidybulk | 2.3.4 | `@979b92dd68` (`979b92dd68e320a3…`) | |
+| tidySummarizedExperiment | 1.23.2 | `stemangiola/tidySummarizedExperiment` @ `cb3f3a8f…` | |
+| targets | 1.12.1 | CRAN | |
+| tarchetypes | 0.14.2 | CRAN | |
+| crew | 1.3.3 | CRAN | |
+| crew.cluster | 0.4.0 | CRAN | |
+| nanonext | 1.10.4 | CRAN | |
+| qs2 | 0.5.0 | CRAN | `qs` not required (pipeline uses `rds`) |
 
-| Component | Minimum | Notes |
-|-----------|---------|-------|
-| R | **≥ 4.6.0** | Hard Depends of brmDE 0.1.3 |
-| CmdStan | cmdstanr-compatible | Phoenix R46 uses 2.40.0 (2.39.0 retained) |
-| Compilers | C++17 | Prefer conda env compilers; avoid production `~/.R/Makevars` |
+Full inventory: `docs/environment/package_versions.csv` (`r46_validated` column).
 
-## Phoenix established (partial)
+## Compilers / linking
 
-| Item | Value | Verified? |
-|------|-------|-----------|
-| Conda env | `~/miniconda3/envs/R46_brmDE` | Yes — R 4.6.2 |
-| Activation | `scripts/env/activate_R46_phoenix.sh` | Yes (loads campaign `R_ENVIRON_USER`) |
-| Isolated libs | `.../HPC_posterior/RLibs_R46_brmDE` (group FS) | Writable |
-| Production `use_R_env` | R 4.5.3 | **Insufficient** — do not use |
+| Item | Requirement |
+|------|-------------|
+| C++ | C++17 via conda env compilers |
+| Makevars | Prefer `R_MAKEVARS_USER=/dev/null`; avoid production `~/.R/Makevars` |
+| Phoenix GLIBC 2.28 | `libnsl` (conda) required to link `nanonext` |
 
-## Installation sketch
+## Installation principle
 
-```bash
-bash scripts/env/setup_R46_phoenix.sh   # creates conda env if missing
-source scripts/env/activate_R46_phoenix.sh
-export R_MAKEVARS_USER=/dev/null
-Rscript --vanilla -e 'remotes::install_local("/path/to/brmDE@492fc89", lib=Sys.getenv("R_LIBS_USER"), dependencies=TRUE)'
-```
-
-Record versions after successful load into `package_versions.csv`.
+1. Dedicated env (do **not** modify production `use_R_env` / R 4.5.3 libraries).
+2. Isolated `R_LIBS_USER` on project/group filesystem when home quotas are tight.
+3. Campaign `R_ENVIRON_USER` (see `scripts/env/Renviron.R46_phoenix`).
+4. Idempotent setup: `scripts/env/setup_R46_phoenix.sh` skips work when pins already match.
+5. Prevent unintended upgrades: install with `update = FALSE` / pinned refs; verify with `scripts/check_environment.R`.
 
 ## Distinctions
 
-- **Minimum required** — must load for Phase 2C.
-- **Currently installed (`use_R_env`)** — R 4.5.3 snapshot (legacy).
-- **Proposed / partial** — R 4.6.2 conda env + group RLibs.
-- **Validated for V2A sampling** — none yet.
+- **Reference (Phoenix R46_brmDE)** — validated for V2A pilots through Phase 2J.
+- **Legacy production `use_R_env`** — R 4.5.3 / brmDE 0.1.0; **preserve**, do not use for V2A.
+- **Pawsey / Gadi** — same pins; site paths TBD (see `pawsey.md`, `gadi.md`).

@@ -1,0 +1,212 @@
+---
+title: "Phase 3A–3B — Environment standardisation and GitHub task registry"
+subtitle: "Phoenix reference stack · distributed claim coordination · dummy execution"
+author: "posteriorHCA HPC pipeline"
+date: "2026-12-04"
+params:
+  data_dir: "phase_03ab_data"
+format:
+  html:
+    theme: minty
+    toc: true
+    toc-location: left
+    code-fold: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    comment: "#>"
+    fig.width: 8
+    fig.height: 4
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(dplyr)
+library(readr)
+library(ggplot2)
+library(tibble)
+library(stringr)
+
+data_dir <- params$data_dir
+if (!dir.exists(data_dir)) data_dir <- file.path("reports", "phase_03ab_data")
+stopifnot(dir.exists(data_dir))
+read_d <- function(f) {
+  p <- file.path(data_dir, f)
+  if (!file.exists(p)) return(NULL)
+  read_csv(p, show_col_types = FALSE)
+}
+
+env <- read_d("env_check.csv")
+local_tests <- read_d("local_concurrency_results.csv")
+local_exec <- read_d("local_execution_records.csv")
+phoenix <- read_d("phoenix_slurm_results.csv")
+versions <- read_d("software_versions.csv")
+pass_fail <- read_d("pass_fail.csv")
+blockers <- read_d("blockers.csv")
+```
+
+## Verdict
+
+::: {.callout-note}
+HTML rendered with `rmarkdown` + pandoc when Quarto CLI lacks a working `deno` binary. Source of truth is this `.qmd`.
+:::
+
+```{r}
+#| label: verdict-box
+#| echo: false
+if (!is.null(pass_fail) && nrow(pass_fail)) {
+  overall <- pass_fail$status[pass_fail$item == "overall"][1]
+  knitr::knit_print(knitr::asis_output(sprintf(
+    "**Overall: %s.** %s",
+    overall,
+    paste(pass_fail$detail[pass_fail$item == "overall"], collapse = " ")
+  )))
+} else {
+  knitr::knit_print(knitr::asis_output("**Overall: see pass/fail table below (artefacts still loading).**"))
+}
+```
+
+Phase 3A standardises the Phoenix R46 stack and extends environment verification. Phase 3B implements a Git fast-forward task registry with dummy execution, local concurrency proofs, and Phoenix Slurm multi-coordinator tests. Real GitHub registry hosting works from the login/coordinator control plane; **Phoenix compute nodes cannot open TCP/22 (and possibly other paths) to GitHub**, so compute-node claim races use a group-FS bare remote with identical FF semantics unless an alternate transport is confirmed.
+
+## Environment setup and verification
+
+### Reference software stack (Phoenix)
+
+```{r}
+#| label: versions-table
+if (!is.null(versions)) {
+  knitr::kable(versions, caption = "Validated reference versions")
+} else {
+  # Fallback inline pins
+  tibble::tribble(
+    ~component, ~version, ~pin,
+    "R", "4.6.2", "conda r-base",
+    "brms", "2.24.0", "CRAN",
+    "cmdstanr", "0.9.0", "stan-dev @ v0.9.0",
+    "CmdStan", "2.40.0", "group FS",
+    "brmDE", "0.1.3", "492fc89…"
+  ) |> knitr::kable()
+}
+```
+
+Legacy `use_R_env` (R 4.5.3 / brmDE 0.1.0) is preserved and unused for V2A. Setup is idempotent via `scripts/env/setup_R46_phoenix.sh` (skips installs when pins match). Conda `git` is installed in `R46_brmDE` because some Phoenix CPU nodes lack `/usr/bin/git`.
+
+### `check_environment.R` results
+
+```{r}
+#| label: env-check
+if (!is.null(env)) {
+  env %>% count(status) |> knitr::kable(caption = "Environment check status counts")
+  env %>%
+    filter(status != "PASS") %>%
+    knitr::kable(caption = "Non-PASS checks (WARNING/FAIL)")
+} else {
+  cat("env_check.csv missing\n")
+}
+```
+
+Critical failures return non-zero and must block distributed execution. Scheduler smoke tests remain opt-in (`--scheduler-smoke`). Registry write verification requires `--registry-write-test` (real commit + FF push to `campaigns/test`).
+
+## GitHub authentication and registry access
+
+| Check | Result | Notes |
+|-------|--------|-------|
+| SSH auth (login) | PASS | `BatchMode` user key → `zhanchen` (secrets not logged) |
+| Pipeline read | PASS | `posteriorHCA_HPC_pipeline` |
+| Registry repo | Created | private `zhanchen/posteriorHCA_registry` |
+| Registry write (login) | PASS | probe commits on `campaigns/test/env_write_probes.txt` |
+| Compute → `git@github.com:22` | **BLOCKED** | connection timed out on icelake nodes |
+
+Credentials are never stored in YAML, commits, reports, or Slurm logs. `distributed_run.R` clears `POSTERIOR_HCA_REGISTRY_URL` after argument parse so gene-level crew workers do not inherit registry remotes.
+
+## Registry architecture
+
+```text
+posteriorHCA_registry/
+├── README.md
+└── campaigns/
+    └── test/
+        ├── campaign.yml      # pipeline commit, dataset version, scientific config
+        └── tasks.csv         # authoritative task table
+```
+
+Task fields: `cell_type`, `status`, `site`, `job_id`, `claim_id`, `attempt`, `updated_at`, `message`.  
+States: `pending` → `running` → `done` | `failed`.
+
+### State-transition / concurrency logic
+
+1. Fetch remote tip; select first `pending` row.
+2. Write `running` + unique `claim_id`; commit; **FF push only** (never force).
+3. On non-FF rejection: fetch and re-evaluate (no rebase of stale claims).
+4. On uncertain push: `verify_remote_claim()` before computation.
+5. Status updates require matching `claim_id` (stale owners rejected).
+6. No time-based release of `running`; authorised recovery needs `termination_verified=TRUE`.
+
+Implementation: `functions/task_registry.R`, `distributed_run.R`, `scripts/phase3b_coordinator.slurm`.  
+Scientific interface remains `batch_run.R --config … --cell-type …` (Phase 3B uses `--mode dummy`).
+
+### Completion validation boundary
+
+Dummy outputs must provide gene coverage, downstream stubs, adjust matrix dimensions/sample IDs, and a reference-SE marker. Process exit alone is insufficient. Scientific validation is deferred to Phase 3D.
+
+## Local concurrency tests
+
+Isolated bare Git remote + independent clones (deterministic where practical).
+
+```{r}
+#| label: local-tests
+if (!is.null(local_tests)) {
+  local_tests %>%
+    select(test, status, detail) %>%
+    knitr::kable(caption = "Local concurrency suite")
+  cat("\nPASS count:", sum(local_tests$status == "PASS"),
+      " FAIL:", sum(local_tests$status == "FAIL"), "\n")
+}
+if (!is.null(local_exec)) {
+  knitr::kable(local_exec, caption = "Sequential execution records (not only final registry state)")
+}
+```
+
+Covered: sequential claims; simultaneous same-task race (exactly one winner); multi-coordinator distinct tasks; non-FF recovery; uncertain-push verification; dummy failure; interruption + authorised recovery; completion-before-sync with stale rejection; clean exit when no pending remain.
+
+## Phoenix Slurm + GitHub / group-FS results
+
+```{r}
+#| label: phoenix-results
+if (!is.null(phoenix)) {
+  knitr::kable(phoenix, caption = "Phoenix coordinator runs")
+} else {
+  cat("phoenix_slurm_results.csv not yet written — see blockers.\n")
+}
+```
+
+```{r}
+#| label: blockers-table
+if (!is.null(blockers)) knitr::kable(blockers, caption = "Permissions / network blockers")
+```
+
+## Pass / fail assessment
+
+```{r}
+#| label: pass-fail
+if (!is.null(pass_fail)) knitr::kable(pass_fail, caption = "Explicit assessment")
+```
+
+## Remaining limitations
+
+- Phoenix **compute nodes** cannot SSH to `github.com:22` (validated timeout). Login-node GitHub R/W works. Alternate transports (`ssh.github.com:443`) recorded in artefacts if probed.
+- Group-FS bare remote validates FF claim logic under Slurm when GitHub is unreachable from compute.
+- Pawsey / Gadi **not validated** (handover: `docs/phase_03c_pawsey_handover.md`).
+- Scientific `batch` mode and real HCA completion checks deferred to Phase 3D.
+- Production campaigns not initialised.
+
+## Session info
+
+```{r}
+sessionInfo()
+```

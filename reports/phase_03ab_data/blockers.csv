@@ -1,0 +1,4 @@
+blocker,severity,impact,workaround
+Phoenix_compute_no_GitHub,FAIL,icelake nodes cannot reach GitHub on 22/443,group-FS bare remote on compute; GitHub from login
+gh_token_was_invalid,RESOLVED,blocked initial registry create,gh auth recovered; repo created
+usr_bin_git_missing_on_compute,RESOLVED,/usr/bin/git missing on CPU nodes,conda-forge git in R46_brmDE

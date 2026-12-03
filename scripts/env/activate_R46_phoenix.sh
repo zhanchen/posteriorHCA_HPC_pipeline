@@ -55,6 +55,11 @@ if [[ -x "${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-cc" ]]; then
   export FC="${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-gfortran"
 fi
 
+# Prefer conda git on compute nodes where /usr/bin/git is missing
+if [[ -x "${ENV_PREFIX}/bin/git" ]]; then
+  export POSTERIOR_HCA_GIT="${POSTERIOR_HCA_GIT:-${ENV_PREFIX}/bin/git}"
+fi
+
 echo "Activated ${ENV_PREFIX}"
 echo "  R_ENVIRON_USER=${R_ENVIRON_USER}"
 echo "  R_LIBS_USER=${R_LIBS_USER}"

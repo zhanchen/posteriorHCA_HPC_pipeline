@@ -1,0 +1,11 @@
+cell_type,status,site,job_id,claim_id,attempt,message
+dummy_01,done,phoenix_c3,17192437,78d8435a-9185-4ec4-928b-6361a11effda,1,ok
+dummy_02,done,phoenix_c2,17192436,cfda696c-d9f4-4da8-859c-dd6448dd2d6a,1,ok
+dummy_03,done,phoenix_c1,17192435,df373bb8-4e03-431b-9a4d-f789454db31c,1,ok
+dummy_04,done,phoenix_c3,17192437,06a2bd1c-b063-449b-b516-f20d99e18ca3,1,ok
+dummy_05,done,phoenix_c2,17192436,efae1b36-d30d-4114-863b-e496bc075de9,1,ok
+dummy_06,done,phoenix_c1,17192435,0b29cbed-df43-4c68-949b-f76e3d2b6a34,1,ok
+dummy_07,done,phoenix_c3,17192437,7ebd2501-66bc-424b-9b6b-d1a9a3f06eec,1,ok
+dummy_08,done,phoenix_c2,17192436,c939b32e-73fb-4646-8061-943fdb4c0aa8,1,ok
+dummy_09,done,phoenix_c1,17192435,b84bf36f-10ea-4273-97a4-e91a1accc966,1,ok
+dummy_10,done,phoenix_c3,17192437,e970d2d8-7e16-4f37-9c46-790420232c16,1,ok

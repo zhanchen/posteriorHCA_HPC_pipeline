@@ -1,0 +1,7 @@
+643a783 status int_b -> done claim=15504dcc-5f7a-4db6-a2eb-cea2dd1ff7c2 (ok)
+4466912 claim int_b (15504dcc-5f7a-4db6-a2eb-cea2dd1ff7c2) by phoenix_recover2 attempt 2
+3b0575e status int_b -> pending claim=66b5613f-6630-43c6-9cee-91257d195851 (authorised recovery by phoenix_recover job=)
+d32d5c4 claim int_b (66b5613f-6630-43c6-9cee-91257d195851) by phoenix_int attempt 1
+a239296 status int_a -> done claim=03860523-8033-4ab2-87ef-f89f19303542 (ok)
+a82a33a claim int_a (03860523-8033-4ab2-87ef-f89f19303542) by phoenix_int attempt 1
+1390071 interrupt test seed
