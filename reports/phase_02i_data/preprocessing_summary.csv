@@ -1,0 +1,2 @@
+n_samples_model,n_genes_model,n_donors,n_tissues,n_datasets,disease_levels,offset_min,offset_max,offset_median,ref_sample,ref_offset,ref_export_path,ref_export_ok,ref_export_offset,counts_identical
+3171,11739,1882,27,72,Normal,2.2922275802825016,17.670503179123905,9.543397663123283,6e350855e15b7b655a042205b26efddf___plasma,13.302813002521022,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets/reference_sample_plasma.rds,TRUE,13.302813002521022,TRUE

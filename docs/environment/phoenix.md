@@ -1,6 +1,6 @@
 # Phoenix deployment notes (Phase 2C)
 
-## Environment status (2026-12-03)
+## Environment status (2026-12-04)
 
 | Item | Value | Status |
 |------|-------|--------|
@@ -9,7 +9,7 @@
 | R version | **4.6.2** | Verified |
 | Isolated libs | `/hpcfs/groups/.../chen/HPC_posterior/RLibs_R46_brmDE` | Verified |
 | brmDE | **0.1.3** from `/home/a1237163/lab/chen/brmDE` @ `492fc89c7c13f15e6cd02ac54a3377d0eded327b` | SHA stamped in `RLibs_R46_brmDE/brmDE_SOURCE_SHA.txt` |
-| CmdStan | **2.39.0** at group path (below) | Compile + sample OK |
+| CmdStan | **2.40.0** at group path (below); 2.39.0 retained for rollback | Compile + sample OK |
 | Account | `saigencir003` | Use `-p icelake` for CPU pilots |
 | GLIBC | 2.28 | `libnsl` (conda) required to link `nanonext` |
 
@@ -47,7 +47,7 @@ Rscript --vanilla -e 'install.packages(c("nanonext","mirai","crew","crew.cluster
 | Pilot 1-gene | `.../NEW_CELL_TYPE_V2A_PILOT_1GENE` |
 | Pilot 5-gene | `.../NEW_CELL_TYPE_V2A_PILOT_5GENE` |
 | Isolated R libs | `/hpcfs/groups/.../chen/HPC_posterior/RLibs_R46_brmDE` |
-| CmdStan | `/hpcfs/groups/.../chen/HPC_posterior/cmdstan-2.39.0` |
+| CmdStan | `/hpcfs/groups/.../chen/HPC_posterior/cmdstan-2.40.0` (2.39.0 retained) |
 | TMPDIR | `/hpcfs/groups/.../chen/HPC_posterior/tmp_r46` |
 
 **Do not** keep CmdStan under `/hpcfs/users/a1237163/...` — user quota blocks PCH writes (`Disk quota exceeded`).
@@ -91,14 +91,14 @@ Gene IDs in pilot YAML are **Ensembl** (v2 H5AD has empty `rowData` / no symbols
 | Storage format | `rds` (`qs` not installed in R46) |
 | Pilot workers | ≤4 |
 
-## Package versions (Phase 2C verified)
+## Package versions (R46_brmDE; CmdStan updated 2026-12-04)
 
 | Package | Version |
 |---------|---------|
 | brmDE | 0.1.3 |
 | brms | 2.24.0 |
 | cmdstanr | 0.9.0 |
-| CmdStan | 2.39.0 |
+| CmdStan | 2.40.0 |
 | targets | 1.12.1 |
 | tarchetypes | 0.14.2 |
 | crew | 1.3.3 |

@@ -1,0 +1,6 @@
+target,ok,n_rows,n_null,detail
+hypothesis_age,TRUE,5,0,rows=5 null=0
+hypothesis_tissue,TRUE,5,0,rows=5 null=0 Rhat_tissue=TRUE maxRhat=1.053634470077
+hypothesis_sex,TRUE,5,0,rows=5 null=0
+adjust_tissue,FALSE,5,5,rows=5 null=5 sample_ok=FALSE dims=
+adjust_age,FALSE,5,5,rows=5 null=5 sample_ok=FALSE dims=

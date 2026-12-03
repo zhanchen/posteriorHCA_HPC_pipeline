@@ -1,0 +1,5 @@
+fit$data columns: counts, assay_groups_altered, tissue_groups, age_decade, sex, ethnicity_groups, dataset_id_altered, offset
+nrow fit$data: 3171
+ncol se: 3171
+n_ids: 3171
+idish: dataset_id_altered

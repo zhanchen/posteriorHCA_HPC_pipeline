@@ -1,0 +1,8 @@
+ISSUE: fit$data lacks pseudobulk_id after brmDE::estimate_gene()
+fit$data columns: counts, assay_groups_altered, tissue_groups, age_decade, sex, ethnicity_groups, dataset_id_altered, offset
+n_fit_rows: 3171  campaign samples: 3171
+Consequence: align_sample_ids() returns NULL; adjust_tissue/adjust_age persist NULL for all 5 genes.
+Evidence adjust works without ID column: brmDE::adjust_gene on reloaded fit returned 3171 rows.
+Recommended fix (for human review, not applied in 2I): ensure sample IDs retained in fit$data
+  (brms unused= / post-hoc attach from SE colnames with documented order guarantee).
+Do not silently change abundance formula or estimands in this phase.

@@ -14,7 +14,7 @@
 | Component | Minimum | Notes |
 |-----------|---------|-------|
 | R | **≥ 4.6.0** | Hard Depends of brmDE 0.1.3 |
-| CmdStan | cmdstanr-compatible | Phoenix has 2.39.0 |
+| CmdStan | cmdstanr-compatible | Phoenix R46 uses 2.40.0 (2.39.0 retained) |
 | Compilers | C++17 | Prefer conda env compilers; avoid production `~/.R/Makevars` |
 
 ## Phoenix established (partial)

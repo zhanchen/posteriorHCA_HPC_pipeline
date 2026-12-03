@@ -1,0 +1,280 @@
+---
+title: "Phase 2I — Small-scale end-to-end pilot validation"
+subtitle: "Plasma · 5 genes · Phoenix R46_brmDE · CmdStan 2.40.0"
+author: "posteriorHCA HPC pipeline"
+date: "2026-12-04"
+params:
+  data_dir: "phase_02i_data"
+  store: "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets"
+  job_id: "17191598"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    code_folding: hide
+    self_contained: true
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(tibble)
+library(stringr)
+library(purrr)
+
+data_dir <- params$data_dir
+if (!dir.exists(data_dir)) {
+  data_dir <- file.path("reports", "phase_02i_data")
+}
+stopifnot(dir.exists(data_dir))
+
+read_d <- function(f) read_csv(file.path(data_dir, f), show_col_types = FALSE)
+
+pf <- read_d("pass_fail.csv")
+prep <- read_d("preprocessing_summary.csv")
+gene <- read_d("gene_fit_diagnostics.csv")
+env <- read_d("environment_versions.csv")
+tim <- read_d("tar_timings.csv")
+store_sz <- read_d("store_size.csv")
+ht <- read_d("hypothesis_tissue_long.csv")
+issue <- readLines(file.path(data_dir, "issue_pseudobulk_id.txt"))
+fit_cols <- readLines(file.path(data_dir, "fit_data_columns.txt"))
+
+gene_labels <- c(
+  ENSG00000170476 = "MZB1",
+  ENSG00000100219 = "XBP1",
+  ENSG00000048462 = "TNFRSF17",
+  ENSG00000057657 = "PRDM1",
+  ENSG00000115884 = "SDC1"
+)
+gene <- gene %>%
+  mutate(symbol = unname(gene_labels[.feature]),
+         label = paste0(symbol, "\n", .feature),
+         object_mb = object_bytes / 1e6,
+         ser_mb = serialized_rds_bytes / 1e6,
+         branch_min = branch_seconds / 60)
+```
+
+## Verdict
+
+::: {.callout-note}
+HTML was rendered with `rmarkdown` + pandoc (Quarto CLI on this host lacks a working `deno` binary). Source of truth remains this `.qmd`.
+:::
+
+
+**Partial pass.** Preprocessing, crew/Slurm execution, CmdStan 2.40.0 fitting (5/5 genes), reload, and all three hypothesis targets succeeded. **Both adjustment targets failed for all genes** because `fit$data` does not contain `pseudobulk_id`, so `align_sample_ids()` returns `NULL` by design. This was a known Phase 2G open item; it is now confirmed on live fits. No silent pipeline change was applied.
+
+| Item | Value |
+|------|-------|
+| Commit baseline | `5a620ae` (+ CmdStan 2.40.0 env paths) |
+| Config | `config/phoenix_pilot_2i.yml` |
+| Store | `NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets` |
+| Master job | `r params$job_id` (icelake `p2-cpu-8`, 30m12s, MaxRSS ≈ 1.3 GB) |
+| Pipeline wall | ≈ 29.2 min (`tar_make`) |
+
+```{r}
+#| label: pass-fail-table
+pf %>%
+  mutate(status = if_else(pass, "PASS", "FAIL")) %>%
+  select(check, status, detail) %>%
+  knitr::kable()
+```
+
+## Inputs
+
+::: {.callout-note}
+**Immutable inputs**
+
+- H5AD: `hca2024_2025_pseudobulk_se_v2.h5ad`
+- Genes: MZB1, XBP1, TNFRSF17, PRDM1, SDC1 (Ensembl IDs in pilot YAML)
+- Scientific locks: healthy-only, CPM60 / prop 0.7, TMMwsp, absolute `offset=log(L_eff)`, approved formula, priors, 2×400×500, 8 CPUs / `availableCores()`
+- Validation artefacts under `reports/phase_02i_data/` (copied from the pilot store)
+:::
+
+## Environment
+
+```{r}
+#| label: env-versions
+env %>% knitr::kable()
+```
+
+Master log confirmed `CMDSTAN=…/cmdstan-2.40.0` and `cmdstan 2.40.0` before `tar_make`.
+
+## Crew / Slurm / CPU
+
+- Controllers resolved `crew_host` on the master via `resolve_crew_listen_host(site="phoenix")`; nested workers connected (tasks completed).
+- Fitting workers requested **8 CPUs** (`elastic_multi_cores`); `sacct` shows `AllocCPUS=8`, MaxRSS ≈ **4.1–4.6 GB** per fitting worker.
+- Preprocess worker (`elastic_big_mem`) MaxRSS ≈ **2.1 GB**; master MaxRSS ≈ **1.3 GB**.
+- Several crew array tasks exit with code `15` after completion (typical crew worker teardown / SIGTERM); work products were still persisted. Treat as operational noise unless paired with missing targets.
+
+```{r}
+#| label: timing-plot
+tim %>%
+  filter(seconds >= 1) %>%
+  mutate(name = str_trunc(name, 40)) %>%
+  ggplot(aes(x = reorder(name, seconds), y = seconds / 60)) +
+  geom_col(fill = "#2c7fb8") +
+  coord_flip() +
+  labs(x = NULL, y = "Wall minutes", title = "Target wall times (targets meta)") +
+  theme_bw(base_size = 11)
+```
+
+## Preprocessing
+
+```{r}
+#| label: prep-table
+prep %>%
+  transmute(
+    samples = n_samples_model,
+    genes_after_abundance = n_genes_model,
+    donors = n_donors,
+    tissues = n_tissues,
+    datasets = n_datasets,
+    disease = disease_levels,
+    offset_median,
+    ref_sample = str_trunc(ref_sample, 24),
+    ref_offset,
+    export_ok = ref_export_ok,
+    counts_identical
+  ) %>%
+  knitr::kable()
+```
+
+Healthy-only modelling population: **3171** plasma samples (disease = Normal), **11739** genes after abundance filter; pilot `feature_df` retains the **5** requested genes. Reference SE export exists under the store; exported counts/offset match internal `metadata(se)$reference_se` (`counts_identical`, offset = `r round(prep$ref_offset, 4)`).
+
+## Gene-level fitting and MCMC diagnostics
+
+All five genes fitted (no NULL `brmsfit`). Chains = 2, warmup = 400, sampling = 500. **Zero divergences**; max treedepth observed ≤ 8 (limit 10).
+
+```{r}
+#| label: gene-diag-table
+gene %>%
+  transmute(
+    gene = paste0(symbol, " (`", .feature, "`)"),
+    minutes = round(branch_min, 2),
+    max_Rhat = round(max_rhat, 3),
+    min_bulk_ESS = round(min_bulk_ess, 1),
+    min_tail_ESS = round(min_tail_ess, 1),
+    divergences = n_divergent,
+    max_treedepth,
+    object_MB = round(object_mb, 2),
+    rds_MB = round(ser_mb, 2),
+    formula_env_objs = formula_env_nobjects,
+    has_pseudobulk_id
+  ) %>%
+  knitr::kable()
+```
+
+```{r}
+#| label: rhat-ess-plot
+gene %>%
+  select(symbol, max_rhat, min_bulk_ess, min_tail_ess) %>%
+  pivot_longer(-symbol, names_to = "metric", values_to = "value") %>%
+  ggplot(aes(symbol, value, fill = metric)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~metric, scales = "free_y") +
+  labs(x = NULL, y = NULL, title = "Per-gene Rhat and ESS (fixed effects)") +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "none")
+```
+
+**Interpretation:** Max fixed-effect Rhat ≈ 1.04–1.05 (borderline; ESS capping warnings present). Treat as **preliminary** for production length. Tail ESS is low for some genes (minimum ≈ 13).
+
+### Reload / prediction / off-pipeline adjustment
+
+In a fresh R session, `readRDS` of a saved fit + `posterior_linpred` succeeded. Manual `brmDE::adjust_gene()` **without** `sample_id` also returned 3171 rows on the reloaded fit — showing adjustment math works when not blocked by ID alignment.
+
+## Hypothesis targets (PASS)
+
+```{r}
+#| label: tissue-contrast-plot
+ht %>%
+  mutate(symbol = unname(gene_labels[.feature])) %>%
+  filter(!is.na(estimate)) %>%
+  group_by(symbol) %>%
+  slice_max(order_by = abs(estimate), n = 8, with_ties = FALSE) %>%
+  ungroup() %>%
+  ggplot(aes(x = reorder(tissue, estimate), y = estimate, ymin = ci_lower, ymax = ci_upper, colour = symbol)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.2) +
+  coord_flip() +
+  facet_wrap(~symbol, scales = "free_y") +
+  labs(x = NULL, y = "Tissue leave-one-out Δη (log μ)",
+       title = "Largest |tissue contrasts| per gene (hypothesis_tissue)") +
+  theme_bw(base_size = 10) +
+  theme(legend.position = "none")
+```
+
+`hypothesis_tissue` includes `Rhat_tissue` (max across genes ≈ 1.054). `hypothesis_age` and `hypothesis_sex` each returned 5/5 non-NULL list columns.
+
+## Adjustment targets (FAIL — documented)
+
+```{r}
+#| label: issue-block
+#| echo: false
+cat(paste(issue, collapse = "\n"))
+```
+
+```{r}
+#| label: fit-cols
+#| echo: false
+cat(paste(fit_cols, collapse = "\n"))
+```
+
+**Root cause:** `brmDE::estimate_gene()` / brms drop unused columns; `pseudobulk_id` is not in the abundance formula, so it is absent from `fit$data`. Pipeline `align_sample_ids()` correctly refuses positional fallback → NULL adjustments.
+
+**Proposed fix for human review (not applied):**
+
+1. Confirm whether brmDE can retain an ID column (e.g. `unused` formula terms / explicit attach after fit with documented row order); **or**
+2. Align using a brmDE-guaranteed row order matching `colnames(SE)` only after that guarantee is verified in package tests; **or**
+3. Pass `sample_id = colnames(se)` only if fit row count and order are proven identical to the modelling SE.
+
+Do **not** change the abundance formula estimand solely for ID retention without review.
+
+## Runtime and storage benchmarks
+
+| Quantity | Observed | Production extrapolation (assumptions) |
+|----------|----------|----------------------------------------|
+| Preprocess plasma | 17.1 min | Similar per cell type (H5AD subset + norm) |
+| Fit / gene (median) | ≈ 6.3 min | Scale × n_genes; 8 CPUs/worker |
+| 5-gene campaign wall | ≈ 29 min | Dominated by preprocess + parallel fits |
+| Fit object (in memory) | ≈ 8.0 MB | |
+| Fit RDS (serialized) | ≈ 6.6 MB | ≈ 6.6 MB × n_genes × n_cell_types |
+| Full store (5 genes) | `r round(store_sz$bytes/1e6,1)` MB | Rough: preprocess SE + 6.6 MB × genes; 34 cell types × 10k genes ≈ **several TB** if all fits retained — **order-of-magnitude only** |
+| Formula env objects | 24–25 | Mild capture; no poco stripping this phase |
+
+Extrapolation assumptions: same MCMC length, similar sample counts (~3k), 8-CPU workers, `rds` storage, all five downstream targets, no compression (`qs` unavailable).
+
+## Component pass/fail summary
+
+| Component | Result |
+|-----------|--------|
+| Isolated store / no overwrite of V2A or prior pilots | PASS |
+| CmdStan 2.40.0 activation on master + workers | PASS |
+| Crew host + Slurm worker connectivity | PASS |
+| Preprocess healthy-only / abundance / TMMwsp / offsets | PASS |
+| Reference SE dual storage consistency | PASS |
+| 5/5 gene fits | PASS |
+| `pseudobulk_id` in `fit$data` | **FAIL** |
+| Hypothesis age / tissue / sex | PASS |
+| Adjust tissue / age (pipeline targets) | **FAIL** (NULL) |
+| Reload + linpred + off-pipeline adjust | PASS |
+
+## Recommended next steps
+
+1. Human-approved fix for sample-ID retention / alignment (highest priority).
+2. Re-run a 1–5 gene pilot after the fix; require non-NULL `adjust_*` with ID checks.
+3. Consider longer MCMC or stronger priors if Rhat/ESS remain marginal.
+4. Profile CPU utilisation inside workers (`availableCores()` vs AllocCPUS=8) during the next authorised run.
+5. Do not launch production transcriptome jobs until adjustments pass.
+
+## Session info
+
+```{r}
+sessionInfo()
+```

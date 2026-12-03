@@ -12,7 +12,8 @@ CONDA_ROOT="${POSTERIOR_HCA_CONDA_ROOT:-${HOME}/miniconda3}"
 ENV_PREFIX="${POSTERIOR_HCA_R46_PREFIX:-${CONDA_ROOT}/envs/${ENV_NAME}}"
 PIPELINE_ROOT="${POSTERIOR_HCA_PIPELINE_ROOT:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS}"
 R46_LIBS="${POSTERIOR_HCA_R46_LIBS:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE}"
-CMDSTAN_DEFAULT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0"
+# Default CmdStan for R46_brmDE. Rollback: …/cmdstan-2.39.0 (left installed).
+CMDSTAN_DEFAULT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0"
 RENVIRON_CAMPAIGN="${PIPELINE_ROOT}/scripts/env/Renviron.R46_phoenix"
 
 if [[ ! -d "${ENV_PREFIX}" ]]; then
