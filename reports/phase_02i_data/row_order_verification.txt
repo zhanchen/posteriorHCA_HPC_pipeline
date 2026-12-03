@@ -1,0 +1,5 @@
+Row-order verification for positional sample_id assignment (Phase 2J).
+Compared fit$data covariates+offset to colData(SE) in colnames/pseudobulk_sample_id order.
+Counts may differ slightly due to DelayedArray numeric materialisation (max abs diff ~1);
+order decision is based on modelling covariates + offset identity.
+POSITIONAL_ID_SAFE=TRUE

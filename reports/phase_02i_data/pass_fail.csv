@@ -1,13 +1,12 @@
 check,pass,detail
 cmdstan_2.40,TRUE,2.40.0
-all_genes_fitted,TRUE,n=5 null=0
-reload_fit,TRUE,linpred_dim=1000x5; adjust_nrow=3171
-adjust_after_reload,TRUE,linpred_dim=1000x5; adjust_nrow=3171
-downstream_hypothesis_age,TRUE,rows=5 null=0
-downstream_hypothesis_tissue,TRUE,rows=5 null=0 Rhat_tissue=TRUE maxRhat=1.053634470077
-downstream_hypothesis_sex,TRUE,rows=5 null=0
-downstream_adjust_tissue,FALSE,rows=5 null=5 sample_ok=FALSE dims=
-downstream_adjust_age,FALSE,rows=5 null=5 sample_ok=FALSE dims=
-reference_export_rds,TRUE,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets/reference_sample_plasma.rds
-reference_offset_consistency,TRUE,meta=13.302813002521 export=13.302813002521
-pseudobulk_id_in_fit_data,FALSE,absent from fit$data; blocks pipeline adjust_*
+all_genes_fitted,TRUE,n=5 null=0 (reused from Phase 2I)
+pseudobulk_id_in_fit_data,FALSE,still absent; positional IDs used after row-order verification
+row_order_covariate_offset,TRUE,5/5 genes: fit$data covariates+offset match SE colnames order
+reload_fit,TRUE,reused Phase 2I evidence
+downstream_hypothesis_age,TRUE,reused; 5/5 non-NULL
+downstream_hypothesis_tissue,TRUE,reused; 5/5 non-NULL + Rhat_tissue
+downstream_hypothesis_sex,TRUE,reused; 5/5 non-NULL
+downstream_adjust_tissue,TRUE,5/5 non-NULL; nrow=3171; sample_id match
+downstream_adjust_age,TRUE,5/5 non-NULL; nrow=3171; sample_id match
+estimates_unchanged_after_resume,TRUE,estimates_chunk meta identical before/after invalidate

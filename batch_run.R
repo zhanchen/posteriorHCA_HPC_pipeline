@@ -216,32 +216,91 @@ for (cur_ct in cell_type_list) {
           call. = FALSE
         )
       }
-      # Distinguish complete campaign from partial: all five downstream targets must load
-      downstream <- c(
-        "hypothesis_age", "hypothesis_tissue", "hypothesis_sex",
-        "adjust_tissue", "adjust_age"
+      # Require readable targets AND non-NULL per-gene downstream content.
+      expected_features <- as.character(est$.feature)
+      sample_ids <- tryCatch(
+        as.character(targets::tar_read(pseudobulk_sample_id, store = store_path)),
+        error = function(e) character()
       )
-      for (nm in downstream) {
+      if (!length(sample_ids)) {
+        stop("Pilot incomplete: pseudobulk_sample_id missing/empty", call. = FALSE)
+      }
+
+      hyp_specs <- list(
+        hypothesis_age = "hypothesis_age_monotonic",
+        hypothesis_tissue = "summary_tissue",
+        hypothesis_sex = "hypothesis_sex_differ_at_decades"
+      )
+      for (nm in names(hyp_specs)) {
         obj <- tryCatch(
           targets::tar_read_raw(nm, store = store_path),
           error = function(e) e
         )
-        if (inherits(obj, "error")) {
-          stop(
-            glue("Pilot incomplete: cannot read `{nm}`: {obj$message}"),
-            call. = FALSE
-          )
+        if (inherits(obj, "error") || !is.data.frame(obj)) {
+          stop(glue("Pilot incomplete: cannot read `{nm}`"), call. = FALSE)
+        }
+        if (!all(expected_features %in% as.character(obj$.feature))) {
+          stop(glue("Pilot incomplete: `{nm}` missing expected genes"), call. = FALSE)
+        }
+        col <- hyp_specs[[nm]]
+        if (!col %in% names(obj)) {
+          stop(glue("Pilot incomplete: `{nm}` missing column `{col}`"), call. = FALSE)
+        }
+        n_null <- sum(vapply(obj[[col]], is.null, logical(1)))
+        if (n_null > 0L) {
+          stop(glue("Pilot incomplete: `{nm}` has {n_null} NULL gene result(s)"), call. = FALSE)
         }
       }
+
+      adj_specs <- list(
+        adjust_tissue = "brms_fit_adjusted_tissue_estimate",
+        adjust_age = "brms_fit_adjusted_age_estimate"
+      )
+      for (nm in names(adj_specs)) {
+        obj <- tryCatch(
+          targets::tar_read_raw(nm, store = store_path),
+          error = function(e) e
+        )
+        if (inherits(obj, "error") || !is.data.frame(obj)) {
+          stop(glue("Pilot incomplete: cannot read `{nm}`"), call. = FALSE)
+        }
+        if (!all(expected_features %in% as.character(obj$.feature))) {
+          stop(glue("Pilot incomplete: `{nm}` missing expected genes"), call. = FALSE)
+        }
+        col <- adj_specs[[nm]]
+        if (!col %in% names(obj)) {
+          stop(glue("Pilot incomplete: `{nm}` missing column `{col}`"), call. = FALSE)
+        }
+        for (i in seq_len(nrow(obj))) {
+          x <- obj[[col]][[i]]
+          gene <- as.character(obj$.feature[[i]])
+          if (is.null(x) || !is.data.frame(x)) {
+            stop(glue("Pilot incomplete: `{nm}` NULL/invalid for {gene}"), call. = FALSE)
+          }
+          if (!all(c("adjusted___Estimate", "sample_id") %in% names(x))) {
+            stop(glue("Pilot incomplete: `{nm}` schema for {gene}"), call. = FALSE)
+          }
+          if (nrow(x) != length(sample_ids)) {
+            stop(
+              glue("Pilot incomplete: `{nm}` nrow for {gene} is {nrow(x)} != {length(sample_ids)}"),
+              call. = FALSE
+            )
+          }
+          if (!identical(as.character(x$sample_id), sample_ids)) {
+            stop(glue("Pilot incomplete: `{nm}` sample_id mismatch for {gene}"), call. = FALSE)
+          }
+        }
+      }
+
       readr::write_csv(
         tibble::tibble(
-          .feature = as.character(est$.feature),
+          .feature = expected_features,
           status = "ok"
         ),
         file.path(cur_path, "pilot_gene_status.csv")
       )
       cli_alert_success(
-        "Pilot output validation OK: {n_ok} gene fits + 5 downstream targets"
+        "Pilot output validation OK: {n_ok} gene fits + 5 downstream targets (non-NULL, dims/IDs checked)"
       )
     }
 

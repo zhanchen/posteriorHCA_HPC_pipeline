@@ -135,28 +135,6 @@ summarise_delta_draws <- function(delta, robust = TRUE) {
   )
 }
 
-#' Align modelling sample IDs to rows of fit$data via `pseudobulk_id`.
-#'
-#' Returns the character vector of IDs in `fit$data` row order, or `NULL` when
-#' identity cannot be established (missing column, duplicates, or values absent
-#' from the expected campaign sample set). No positional fallback.
-#'
-#' Runtime assumption (pilot): brmDE preserves `pseudobulk_id` in `fit$data`.
-align_sample_ids <- function(fit, sample_ids) {
-  if (is.null(fit) || is.null(sample_ids) || !"pseudobulk_id" %in% names(fit$data)) {
-    return(NULL)
-  }
-  fit_ids <- as.character(fit$data$pseudobulk_id)
-  sample_ids <- as.character(sample_ids)
-  if (!length(fit_ids) || anyNA(fit_ids) || anyDuplicated(fit_ids)) {
-    return(NULL)
-  }
-  if (!all(fit_ids %in% sample_ids)) {
-    return(NULL)
-  }
-  fit_ids
-}
-
 #' Tissue leave-one-out prediction contrast (includes reference tissue).
 #'
 #' For each tissue t at a fixed demographic/assay reference profile:

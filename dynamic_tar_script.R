@@ -503,10 +503,11 @@ tar_script_expr <-
           error = "null"
         ),
 
+        # Positional sample_id assignment (original production pattern).
+        # Safe when fit$data covariate/offset row order matches pseudobulk_sample_id.
         tar_target(
           adjust_tissue,
           {
-            source(file.path(functions_dir, "contrast_utils.R"), local = FALSE)
             ref_off <- SummarizedExperiment::colData(reference_scale)$offset[[1]]
 
             estimates_chunk |>
@@ -514,8 +515,6 @@ tar_script_expr <-
                 brms_fit_adjusted_tissue_estimate = map(
                   brms_fit,
                   ~ {
-                    ids <- align_sample_ids(.x, pseudobulk_sample_id)
-                    if (is.null(ids)) return(NULL)
                     nullify <- intersect(
                       c(
                         "assay_groups_altered", "ethnicity_groups",
@@ -523,28 +522,24 @@ tar_script_expr <-
                       ),
                       names(.x$data)
                     )
-                    out <- tryCatch(
+                    df <- tryCatch(
                       brmDE::adjust_gene(
                         .x,
                         nullify = nullify,
                         re_formula = NA,
                         offset_column = "offset",
                         offset_reference = ref_off,
-                        robust = TRUE,
-                        sample_id = ids
+                        robust = TRUE
                       ),
                       error = function(e) NULL
                     )
-                    if (is.null(out)) return(NULL)
-                    out <- dplyr::select(out, adjusted___Estimate, dplyr::any_of("sample_id"))
-                    # Original production safeguard: refuse mismatched lengths
-                    if (nrow(out) != length(ids)) return(NULL)
-                    if (!"sample_id" %in% names(out)) {
-                      out$sample_id <- ids
-                    } else if (!identical(as.character(out$sample_id), ids)) {
-                      return(NULL)
+                    if (is.null(df)) return(NULL)
+                    df <- dplyr::select(df, adjusted___Estimate)
+                    if (nrow(df) == length(pseudobulk_sample_id)) {
+                      dplyr::mutate(df, sample_id = pseudobulk_sample_id)
+                    } else {
+                      NULL
                     }
-                    out
                   }
                 )
               ) |>
@@ -561,7 +556,6 @@ tar_script_expr <-
         tar_target(
           adjust_age,
           {
-            source(file.path(functions_dir, "contrast_utils.R"), local = FALSE)
             ref_off <- SummarizedExperiment::colData(reference_scale)$offset[[1]]
 
             # NOT age-only: retains tissue + age/sex interactions.
@@ -570,33 +564,28 @@ tar_script_expr <-
                 brms_fit_adjusted_age_estimate = map(
                   brms_fit,
                   ~ {
-                    ids <- align_sample_ids(.x, pseudobulk_sample_id)
-                    if (is.null(ids)) return(NULL)
                     nullify <- intersect(
                       c("assay_groups_altered", "ethnicity_groups", "disease_groups_altered"),
                       names(.x$data)
                     )
-                    out <- tryCatch(
+                    df <- tryCatch(
                       brmDE::adjust_gene(
                         .x,
                         nullify = nullify,
                         re_formula = NA,
                         offset_column = "offset",
                         offset_reference = ref_off,
-                        robust = TRUE,
-                        sample_id = ids
+                        robust = TRUE
                       ),
                       error = function(e) NULL
                     )
-                    if (is.null(out)) return(NULL)
-                    out <- dplyr::select(out, adjusted___Estimate, dplyr::any_of("sample_id"))
-                    if (nrow(out) != length(ids)) return(NULL)
-                    if (!"sample_id" %in% names(out)) {
-                      out$sample_id <- ids
-                    } else if (!identical(as.character(out$sample_id), ids)) {
-                      return(NULL)
+                    if (is.null(df)) return(NULL)
+                    df <- dplyr::select(df, adjusted___Estimate)
+                    if (nrow(df) == length(pseudobulk_sample_id)) {
+                      dplyr::mutate(df, sample_id = pseudobulk_sample_id)
+                    } else {
+                      NULL
                     }
-                    out
                   }
                 )
               ) |>
