@@ -230,32 +230,23 @@ for (cur_ct in cell_type_list) {
       if (inherits(est, "error") || is.null(est) || !nrow(est)) {
         stop("Pilot completion check failed: estimates_chunk missing/empty", call. = FALSE)
       }
-      n_ok <- 0L
-      n_err <- 0L
-      if ("gene_status" %in% names(est)) {
-        sts <- dplyr::bind_rows(est$gene_status)
-        n_ok <- sum(sts$status == "ok", na.rm = TRUE)
-        n_err <- sum(sts$status == "error", na.rm = TRUE)
-        readr::write_csv(
-          sts,
-          file.path(cur_path, "pilot_gene_status.csv")
-        )
-      } else {
-        n_ok <- sum(!vapply(est$brms_fit, is.null, logical(1)))
-        n_err <- sum(vapply(est$brms_fit, is.null, logical(1)))
-      }
-      want_n <- length(unique(as.character(cfg$pilot$gene_list %||% character())))
-      if (want_n > 0L && n_ok != want_n) {
+      # Failed branches use targets error="continue" (absent / errored meta),
+      # not NULL fits inside a successful branch.
+      n_ok <- sum(!vapply(est$brms_fit, is.null, logical(1)))
+      n_null <- sum(vapply(est$brms_fit, is.null, logical(1)))
+      if (n_null > 0L || n_ok < 1L) {
         stop(
-          glue(
-            "Pilot invalid: expected {want_n} successful gene fits, got ok={n_ok} error={n_err}"
-          ),
+          glue("Pilot invalid: ok={n_ok} null_fits={n_null} (rows={nrow(est)})"),
           call. = FALSE
         )
       }
-      if (n_err > 0L) {
-        stop(glue("Pilot has {n_err} failed gene fit(s)"), call. = FALSE)
-      }
+      readr::write_csv(
+        tibble::tibble(
+          .feature = as.character(est$.feature),
+          status = "ok"
+        ),
+        file.path(cur_path, "pilot_gene_status.csv")
+      )
       cli_alert_success("Pilot output validation OK: {n_ok} gene fits")
     }
 

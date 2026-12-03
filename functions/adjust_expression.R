@@ -1,4 +1,4 @@
-#' Project-specific expression adjustment and tissue contrasts (Phase 2B).
+#' Project-specific expression adjustment and tissue contrasts (Phase 2B/2D).
 #'
 #' Under the fixed-effect tissue model there is no tissue random effect.
 #'
@@ -7,7 +7,14 @@
 #' Uses `brmDE::adjust_gene()`: response-scale residual + fitted construction
 #' where selected covariates are set to `NA` in newdata (brmDE nullify) and
 #' random effects are dropped (`re_formula = NA`). Offset is set to
-#' `offset_reference`. See brmDE `adjust_gene()` docs for residual scaling.
+#' `offset_reference`.
+#'
+#' **Phase 2D absolute offset:** model fits use `offset = log(effective_library_size)`.
+#' For response-scale adjusted expression that preserves the historical
+#' reference-library scale, pass `offset_reference = log(effective_library_size)`
+#' of the campaign reference sample (see `reference_scale` target). Do **not**
+#' use `0` unless an effective library size of 1 is intended.
+#' Linpred contrasts may still use a common offset of 0 (shared term cancels).
 #'
 #' **Nullify semantics:** brmDE sets columns to `NA`. With treatment contrasts,
 #' that is **not** identical to fixing the covariate at its reference level;

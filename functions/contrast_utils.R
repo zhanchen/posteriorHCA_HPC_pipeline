@@ -137,3 +137,64 @@ summarise_delta_draws <- function(delta, robust = TRUE) {
     schema_version = "phase2b_v1"
   )
 }
+
+#' Align external pseudobulk profile IDs to rows of fit$data when possible.
+align_sample_ids <- function(fit, sample_ids) {
+  n <- nrow(fit$data)
+  if (is.null(sample_ids)) {
+    return(list(
+      ok = FALSE, sample_ids = NULL, message = "sample_ids is NULL",
+      matched_by = NA_character_
+    ))
+  }
+  id_cols <- intersect(
+    c(
+      "pseudobulk_id", "sample_id", "pseudobulk_sample_id", ".sample",
+      "sample", "barcode", "cell"
+    ),
+    names(fit$data)
+  )
+  if (length(id_cols)) {
+    col <- id_cols[[1]]
+    fit_ids <- as.character(fit$data[[col]])
+    sample_ids <- as.character(sample_ids)
+    if (length(unique(fit_ids)) != length(fit_ids)) {
+      return(list(
+        ok = FALSE, sample_ids = NULL, matched_by = col,
+        message = paste0("duplicate identifiers in fit$data$", col)
+      ))
+    }
+    if (!all(fit_ids %in% sample_ids)) {
+      missing <- setdiff(fit_ids, sample_ids)
+      return(list(
+        ok = FALSE, sample_ids = NULL, matched_by = col,
+        message = paste0(
+          length(missing), " fit$data$", col,
+          " values absent from sample_ids; e.g. ",
+          paste(utils::head(missing, 3), collapse = ", ")
+        )
+      ))
+    }
+    return(list(
+      ok = TRUE, sample_ids = fit_ids, matched_by = col,
+      message = paste0("aligned by ", col)
+    ))
+  }
+  if (length(sample_ids) != n) {
+    return(list(
+      ok = FALSE,
+      sample_ids = NULL,
+      matched_by = "position",
+      message = paste0(
+        "no ID column in fit$data; sample_ids length ", length(sample_ids),
+        " != fit$data rows ", n
+      )
+    ))
+  }
+  list(
+    ok = TRUE,
+    sample_ids = as.character(sample_ids),
+    matched_by = "position",
+    message = "positional alignment (no sample ID column in fit$data)"
+  )
+}

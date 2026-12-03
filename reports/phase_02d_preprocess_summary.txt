@@ -1,0 +1,18 @@
+Phase 2D preprocess summary
+h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+cell_type: plasma
+raw plasma columns: 5257 genes: 14063
+colnames unique: TRUE
+biological sample_id unique: FALSE (n=5257 unique=5256)
+after edit_covariates: profiles=4781 healthy=3684 non-healthy=1097
+  donors=2959 datasets=121 tissues=29
+  healthy donors=2178 datasets=82 tissues=29
+after expr/sex/age filters: profiles=3171 genes=14063
+abundance CPM>=60 prop>=0.7: genes 14063 -> 11739
+design dim=3171x11 rank=11
+offset=log(effective_library_size): median=9.543 IQR=[8.827, 10.214]
+effective_library_size: median=13952.3 IQR=[6815.3, 27286.7]
+reference_sample=6e350855e15b7b655a042205b26efddf___plasma reference_offset=13.303
+final SE: 11739 genes x 3171 profiles
+pilot genes eligible: ENSG00000170476, ENSG00000100219, ENSG00000048462, ENSG00000057657, ENSG00000115884
+pilot genes ineligible: (none)

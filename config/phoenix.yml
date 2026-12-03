@@ -21,14 +21,18 @@ pilot:
   gene_list: null
 
 model:
-  # Approved abundance/dispersion formulas live in functions/model_spec.R
-  mcmc_profile: pilot          # pilot | production | legacy_like
-  use_dispersion_prior: false  # PROPOSED optional; enable after review
-  offset_convention: legacy_reciprocal_multiplier
-  # alternate (requires approval): log_effective_library_size
-  coefficient_prior_scale: 1.4 # PROPOSED (~2 log2FC); brmDE default is 0.7
-  # Must not exceed elastic_multi_cores.cpus_per_task. Default matches chains=2.
-  fitting_cores: 2
+  # Approved formulas live in functions/model_spec.R
+  # Phase 2D balanced MCMC candidate (not yet production-validated)
+  chains: 2
+  cores: 8
+  draws_warmup: 400
+  draws_sampling: 500
+  adapt_delta: 0.8
+  max_treedepth: 10
+  use_dispersion_prior: false
+  coefficient_prior_scale: 1.4
+  coefficient_prior_df: 3
+  shape_prior_df: 3
   family: zero_inflated_negbinomial
 
 slurm:
@@ -65,8 +69,8 @@ controllers:
     seconds_interval: 10
     crashes_max: 7
     memory_gigabytes_required: [20, 40, 80, 160]
-    # Align with model.fitting_cores (default 2). Pilot compare 2/4/8 later.
-    cpus_per_task: 2
+    # Align with model.cores = 8
+    cpus_per_task: 8
     time_minutes: [240, 240, 240, 240, 1440, 1440]
   elastic_big_mem:
     workers: 150

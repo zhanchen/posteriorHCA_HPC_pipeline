@@ -89,11 +89,18 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
       max_restarts = 3
     ),
     model = list(
-      mcmc_profile = raw$model$mcmc_profile %||% "pilot",
+      chains = as.integer(raw$model$chains %||% 2L),
+      cores = as.integer(raw$model$cores %||% raw$model$fitting_cores %||% 8L),
+      draws_warmup = as.integer(raw$model$draws_warmup %||% 400L),
+      draws_sampling = as.integer(raw$model$draws_sampling %||% 500L),
+      adapt_delta = raw$model$adapt_delta %||% 0.8,
+      max_treedepth = as.integer(raw$model$max_treedepth %||% 10L),
       use_dispersion_prior = isTRUE(raw$model$use_dispersion_prior %||% FALSE),
-      offset_convention = raw$model$offset_convention %||% "legacy_reciprocal_multiplier",
       coefficient_prior_scale = raw$model$coefficient_prior_scale %||% 1.4,
-      fitting_cores = as.integer(raw$model$fitting_cores %||% 2L)
+      coefficient_prior_df = as.integer(raw$model$coefficient_prior_df %||% 3L),
+      shape_prior_df = as.integer(raw$model$shape_prior_df %||% 3L),
+      # retained alias for older configs
+      fitting_cores = as.integer(raw$model$cores %||% raw$model$fitting_cores %||% 8L)
     ),
     pilot = list(
       gene_limit = raw$pilot$gene_limit %||% NULL,
@@ -284,6 +291,7 @@ controller_defaults <- function() {
     elastic_multi_cores = list(
       workers = 256L, tasks_max = 25L, seconds_idle = 300, seconds_interval = 10,
       crashes_max = 7L, memory_gigabytes_required = c(20, 40, 80, 160),
+      # Match model.cores = 8 (2 chains × 4 threads)
       cpus_per_task = 8L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
     ),
     elastic_big_mem = list(

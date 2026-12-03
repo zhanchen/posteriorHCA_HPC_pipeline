@@ -1,0 +1,106 @@
+# Phase 2D plasma pilot — healthy-only, CPM60, absolute offset, balanced MCMC.
+# Independent campaign store; does not overwrite Phase 2C pilot results.
+# Do not submit fitting jobs until human review approval.
+
+site: phoenix
+pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+input:
+  h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+
+output:
+  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2D
+  version_prefix: V2A_PILOT_2D
+
+manifest: config/cell_type_manifest.csv
+
+pilot:
+  cell_type: plasma
+  # Reuse Phase 2C five-gene list; ineligible genes under CPM60 are reported, not replaced.
+  gene_list:
+    - ENSG00000170476  # MZB1
+    - ENSG00000100219  # XBP1
+    - ENSG00000048462  # TNFRSF17
+    - ENSG00000057657  # PRDM1
+    - ENSG00000115884  # SDC1
+  gene_limit: 5
+  gene_symbols:
+    ENSG00000170476: MZB1
+    ENSG00000100219: XBP1
+    ENSG00000048462: TNFRSF17
+    ENSG00000057657: PRDM1
+    ENSG00000115884: SDC1
+
+model:
+  chains: 2
+  cores: 8
+  draws_warmup: 400
+  draws_sampling: 500
+  adapt_delta: 0.8
+  max_treedepth: 10
+  use_dispersion_prior: false
+  coefficient_prior_scale: 1.4
+  coefficient_prior_df: 3
+  shape_prior_df: 3
+  family: zero_inflated_negbinomial
+
+slurm:
+  account: saigencir003
+  partition: icelake
+  extra_script_lines: []
+
+targets:
+  use_crew: true
+  store_name: _targets
+  cue_mode: never
+
+watchdog:
+  idle_minutes: 60
+  poll_seconds: 120
+  max_restarts: 2
+
+controllers:
+  elastic_mini:
+    workers: 4
+    tasks_max: 20
+    seconds_idle: 300
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [20, 40]
+    cpus_per_task: 1
+    time_minutes: [120, 240]
+  elastic_multi_cores:
+    workers: 4
+    tasks_max: 5
+    seconds_idle: 300
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [20, 40]
+    cpus_per_task: 8
+    time_minutes: [240, 480]
+  elastic_big_mem:
+    workers: 2
+    tasks_max: 5
+    seconds_idle: 120
+    seconds_interval: 10
+    crashes_max: 3
+    memory_gigabytes_required: [80]
+    cpus_per_task: 2
+    time_minutes: [240, 480]
+  elastic_big_30_cores:
+    workers: 0
+    tasks_max: 1
+    seconds_idle: 30
+    seconds_interval: 10
+    crashes_max: 1
+    memory_gigabytes_required: [160]
+    cpus_per_task: 2
+    time_minutes: [60]
+
+r_env:
+  activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+  cmdstan_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0
+
+notes:
+  - Phase 2D pilot only; independent of V2A_PILOT / V2A_PILOT_5GENE stores.
+  - Production phoenix.yml still has large fleets — do not launch from there for validation.

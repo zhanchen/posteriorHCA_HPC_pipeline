@@ -1,3 +1,4 @@
+# SUPERSEDED for new runs by config/phoenix_pilot_2d.yml (Phase 2D).
 # Phoenix five-gene plasma pilot (Phase 2C)
 # Independent store from 1-gene pilot and production V2A.
 # Genes chosen for expression level / zero-count diversity among available Ensembl IDs.

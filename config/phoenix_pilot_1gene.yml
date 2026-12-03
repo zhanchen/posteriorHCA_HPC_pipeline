@@ -1,3 +1,4 @@
+# SUPERSEDED for new runs by config/phoenix_pilot_2d.yml (Phase 2D).
 # Phoenix single-gene plasma pilot (Phase 2C)
 # Independent store from five-gene pilot and production V2A.
 # Input gene IDs are Ensembl (H5AD v2 has no symbol rowData).
