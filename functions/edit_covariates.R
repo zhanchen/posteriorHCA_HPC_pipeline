@@ -2,13 +2,13 @@
 # Biological mappings synchronised with immuneBodyMap composition pipeline:
 #   https://github.com/MangiolaLaboratory/immuneBodyMap
 #   vignettes/R/composition_sccomp_pipeline.R @ bf27f3c78195881c9a920f2b9899d6a06bef3a92
-# Phase 2C: mapping-level sync with composition HCA2025 additions @ bf27f3c.
-# Gene-expression-specific retentions (see phase_02b/02c reports):
-#   - expanded HCA 2025 tissue annotations (superset of composition)
-#   - filter(age_days > 365)
-#   - ethnicity NA -> "unknown" before join
-#   - local disease CSV (no rclone/Box)
-#   - no DuckDB-specific age scaling / cell_id select
+#   (latest commit touching that file as of 2026-05-03; no newer upstream revision)
+# Ethnicity/assay/disease/tissue effective maps follow composition (incl. bind_rows).
+# Gene-expression-specific retentions (see reports/edit_covariates_sync_review.md):
+#   - filter(age_days > 365) inside this function
+#   - ethnicity NA -> "unknown" before join (equiv. to composition post-join NA handling)
+#   - local disease CSV (no rclone/Box); scale(age_days) instead of DuckDB formula
+#   - no composition cell_id select; preserve pseudobulk / SE columns
 
 edit_covariates = function(tbl){
 
@@ -555,6 +555,7 @@ edit_covariates = function(tbl){
       unnest(value) |>
       dplyr::rename(tissue = value)
 
+    # Ethnicity base + HCA2025 extensions (composition_sccomp_pipeline.R @ bf27f3c)
     ethnicity_grouped <- tribble(
       ~self_reported_ethnicity, ~ethnicity_groups,
       "unknown", "Other/Unknown",
@@ -564,7 +565,6 @@ edit_covariates = function(tbl){
       "Japanese", "Japanese",
       "African American", "African",
       "Hispanic or Latin American", "Hispanic/Latin American",
-      # Near-duplicate of Hispanic or Latin American (HCA / CELLxGENE wording)
       "Hispanic or Latin", "Hispanic/Latin American",
       "Singaporean Chinese", "East Asian",
       "Han Chinese", "East Asian",
@@ -573,7 +573,6 @@ edit_covariates = function(tbl){
       "British", "European",
       "African", "African",
       "South Asian", "South Asian",
-      "Indian", "South Asian",
       "European American", "European",
       "East Asian", "East Asian",
       "American", "Other/Unknown",
@@ -582,27 +581,40 @@ edit_covariates = function(tbl){
       "Jewish Israeli", "Middle Eastern & North African",
       "Chinese", "East Asian",
       "South East Asian", "Other/Unknown",
-      # Align with South East Asian
-      "Thai", "Other/Unknown",
       "Greater Middle Eastern  (Middle Eastern or North African or Persian)", "Middle Eastern & North African",
-      "Middle Eastern", "Middle Eastern & North African",
-      "Arab", "Middle Eastern & North African",
       "Native American", "Native American & Pacific Islander",
       "Pacific Islander", "Native American & Pacific Islander",
       "Finnish", "European",
-      "German", "European",
       "Bangladeshi", "South Asian",
       "Native American,Hispanic or Latin American", "Hispanic/Latin American",
       "Irish", "European",
       "Iraqi", "Middle Eastern & North African",
-      "Ethiopian", "African",
-      "European,Asian", "European",
-      # Multi-ancestry strings (||)
-      "European American || Asian", "European",
-      "European American || Hispanic or Latin", "Hispanic/Latin American",
-      "African American || European American || Native American", "Other/Unknown"
+      "European,Asian", "European"
     )
 
+    ethnicity_grouped <- bind_rows(
+      ethnicity_grouped,
+      tribble(
+        ~self_reported_ethnicity, ~ethnicity_groups,
+        "Australian", "Other/Unknown",
+        "Canadian", "Other/Unknown",
+        "Thai", "East Asian",
+        "European American || Asian", "European",
+        "Ethiopian", "African",
+        "Arab", "Middle Eastern & North African",
+        "Southeast Asian", "East Asian",
+        "Indian", "South Asian",
+        "Brazilian", "Hispanic/Latin American",
+        "Hispanic or Latin || Native American", "Hispanic/Latin American",
+        "European American || Hispanic or Latin", "Hispanic/Latin American",
+        "African American || European American || Native American", "Other/Unknown",
+        "German", "European",
+        "Middle Eastern", "Middle Eastern & North African"
+      )
+    ) %>%
+      distinct(self_reported_ethnicity, .keep_all = TRUE)
+
+    # Assay base + HCA2025 extensions (composition_sccomp_pipeline.R @ bf27f3c)
     assay_data_grouped <- tribble(
       ~assay, ~assay_groups,
       "10x 3' v2", "10x Genomics 3",
@@ -628,12 +640,29 @@ edit_covariates = function(tbl){
       "STRT-seq", "Plate based Technologies",
       "inDrop", "Drop based Technologies",
       "Smart-seq v4", "Smart seq",
-      "ScaleBio single cell RNA sequencing", "Other Technologies",
-      "10x multiome", "10x Genomics 3",
-      "CEL-seq", "Plate based Technologies",
-      "modified STRT-seq", "Plate based Technologies",
-      "Quartz-seq", "Plate based Technologies"
+      "ScaleBio single cell RNA sequencing", "Other Technologies"
     )
+
+    assay_data_grouped <- bind_rows(
+      assay_data_grouped,
+      tribble(
+        ~assay, ~assay_groups,
+        "mCT-seq", "Other Technologies",
+        "10x multiome", "10x Genomics 3",
+        "SORT-seq", "Plate based Technologies",
+        "Parse Evercode Whole Transcriptome v2", "Other Technologies",
+        "particle-templated instant partition sequencing", "Drop based Technologies",
+        "Quartz-seq", "Plate based Technologies",
+        "CEL-seq", "Plate based Technologies",
+        "Asteria scRNA-seq kit", "Other Technologies",
+        "HIVE CLX Single-Cell RNAseq Solution", "Microwell Technologies",
+        "10x gene expression flex", "10x Genomics 3",
+        "modified STRT-seq", "Plate based Technologies",
+        "Smart-seq", "Smart seq",
+        "sci-RNA-seq3", "Other Technologies"
+      )
+    ) %>%
+      distinct(assay, .keep_all = TRUE)
 
 
     disease_data_grouped <- tribble(
