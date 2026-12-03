@@ -1,6 +1,6 @@
-# Thin YAML config loader. Scientific settings and common controller lifecycle
-# knobs live in dynamic_tar_script.R. Site YAML holds paths, script_lines,
-# and resource overrides (workers / CPU / memory / time).
+# Thin YAML config loader. Production controller defaults live once in
+# dynamic_tar_script.R. Site YAML holds paths, script_lines, and optional
+# resource overrides (workers / CPU / memory / time).
 
 `%||%` <- function(a, b) if (!is.null(a)) a else b
 
@@ -71,6 +71,7 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
     store_name = raw$targets$store_name %||% "_targets",
     use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
     slurm_script_lines = script_lines,
+    # Optional resource overrides only; absent section => R production defaults
     controllers = raw$controllers %||% list(),
     watchdog = raw$watchdog %||% list(
       idle_minutes = 120,
@@ -116,13 +117,6 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
     }
   }
 
-  for (nm in c("elastic_mini", "elastic_multi_cores", "elastic_big_mem")) {
-    ctrl <- cfg$controllers[[nm]]
-    if (is.null(ctrl) || is.null(ctrl$workers)) {
-      problems <- c(problems, paste0("controllers.", nm, ".workers is required"))
-    }
-  }
-
   if (!file.exists(cfg$pipeline_root)) {
     warnings <- c(warnings, paste0("pipeline_root not found: ", cfg$pipeline_root))
   }
@@ -132,29 +126,6 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
 
 cell_type_output_dir <- function(cfg, cell_type) {
   file.path(cfg$output_root, paste0(cfg$version_prefix, "_", make.names(cell_type)))
-}
-
-#' Prefer a cluster-reachable IP for crew/mirai listen address.
-crew_listen_host <- function(site = NULL) {
-  env <- Sys.getenv("POSTERIOR_HCA_CREW_HOST", unset = "")
-  if (nzchar(env)) return(env)
-  ips <- tryCatch(nanonext::ip_addr(), error = function(e) character())
-  if (!length(ips)) return(NULL)
-  nm <- names(ips)
-  if (!is.null(nm)) {
-    ib <- grep("^ib", nm, value = TRUE)
-    if (length(ib) && nzchar(ips[[ib[[1L]]]])) return(unname(ips[[ib[[1L]]]]))
-  }
-  keep <- !grepl("^169\\.254\\.", as.character(ips))
-  ips2 <- ips[keep]
-  if (!length(ips2)) return(unname(ips[[1L]]))
-  if (is.null(site) || identical(site, "phoenix")) {
-    for (pat in c("^10\\.34\\.41\\.", "^10\\.34\\.33\\.", "^10\\.34\\.")) {
-      hit <- grepl(pat, as.character(ips2))
-      if (any(hit)) return(unname(ips2[[which(hit)[[1L]]]]))
-    }
-  }
-  unname(ips2[[1L]])
 }
 
 is_pilot_campaign <- function(cfg) {
@@ -187,9 +158,14 @@ validate_pilot_config <- function(cfg, cell_type_list) {
       )
     )
   }
-  workers <- cfg$controllers$elastic_multi_cores$workers %||% Inf
-  if (is.finite(as.numeric(workers)) && as.numeric(workers) > 4) {
-    problems <- c(problems, "pilot elastic_multi_cores.workers must be <= 4")
+  # Effective workers: absent YAML override uses production default (256) in
+  # dynamic_tar_script.R — require an explicit pilot cap so that case cannot slip through.
+  workers <- cfg$controllers$elastic_multi_cores$workers
+  if (is.null(workers) || as.numeric(workers) > 4) {
+    problems <- c(
+      problems,
+      "pilot must set controllers.elastic_multi_cores.workers <= 4 (absent override uses production default)"
+    )
   }
   list(ok = !length(problems), problems = problems, is_pilot = TRUE)
 }

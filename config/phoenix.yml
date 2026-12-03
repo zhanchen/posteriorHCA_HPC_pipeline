@@ -1,5 +1,6 @@
 # Phoenix production campaign — HPC / campaign settings only.
-# Common controller lifecycle settings are defined in dynamic_tar_script.R.
+# Production controller resource defaults are defined once in dynamic_tar_script.R.
+# No controllers: section — all values use R defaults.
 
 site: phoenix
 pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
@@ -15,6 +16,7 @@ manifest: config/cell_type_manifest.csv
 
 # Complete Slurm script block passed to crew_options_slurm(script_lines=).
 # All #SBATCH directives must precede shell commands.
+# Note: production does not pin -p icelake; partition behaviour is a runtime validation item.
 slurm:
   script_lines: |
     #SBATCH -A saigencir003
@@ -32,24 +34,6 @@ watchdog:
   poll_seconds: 600
   max_restarts: 3
 
-# Resource overrides only (workers / CPU / memory / time).
-controllers:
-  elastic_mini:
-    workers: 500
-    memory_gigabytes_required: [20, 40, 80, 160]
-    cpus_per_task: 1
-    time_minutes: [240, 240, 240, 240, 1440, 1440]
-  elastic_multi_cores:
-    workers: 256
-    memory_gigabytes_required: [20, 40, 80, 160]
-    cpus_per_task: 8
-    time_minutes: [240, 240, 240, 240, 1440, 1440]
-  elastic_big_mem:
-    workers: 4
-    memory_gigabytes_required: [80, 160]
-    cpus_per_task: 2
-    time_minutes: [240, 240, 240, 240, 1440, 1440]
-
 notes:
   - Campaign V2A is isolated from NEW_CELL_TYPE, Nectar/V1, and NEW_CELL_TYPE_V2.
-  - Statistical formula, priors and MCMC are defined in dynamic_tar_script.R.
+  - Statistical formula, priors, MCMC, and controller defaults are in dynamic_tar_script.R.

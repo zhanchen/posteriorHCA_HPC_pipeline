@@ -59,7 +59,7 @@ Rscript --vanilla -e 'install.packages(c("nanonext","mirai","crew","crew.cluster
 - Pilot YAML embeds `-p icelake` in `script_lines` so workers inherit the same CPU partition as the master.
 - Verified worker inheritance separately with `.tmp/phase2c_smoke_crew_slurm.R` (worker logs under `.tmp/logs/phase2c_smoke_crew_worker_*.log`).
 - **Activate pitfall (fixed):** do not use `R --version | head` under `set -o pipefail` in `activate_R46_phoenix.sh` — SIGPIPE can abort crew workers intermittently.
-- **Crew host pitfall (fixed):** `nanonext::ip_addr()[1]` may be a link-local USB NIC (`169.254.*`) on some compute nodes; InfiniBand may be named `ibs1` not `ib0`. Controllers use `crew_listen_host()` (prefer `^ib*`, then `10.34.41.*` / `10.34.33.*`). Override with `POSTERIOR_HCA_CREW_HOST` if needed.
+- **Crew host pitfall (fixed):** `nanonext::ip_addr()[1]` may be a link-local USB NIC (`169.254.*`) on some compute nodes; InfiniBand may be named `ibs1` not `ib0`. Controllers call `resolve_crew_listen_host()` from `functions/crew_listen_host.R` when `_targets.R` is evaluated on the master (prefer `^ib*`, then `10.34.41.*` / `10.34.33.*`). Override with `POSTERIOR_HCA_CREW_HOST` if needed. Pawsey returns `NULL` (crew default).
 
 ## Pilot commands
 

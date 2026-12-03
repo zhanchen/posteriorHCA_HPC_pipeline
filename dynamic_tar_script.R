@@ -13,13 +13,6 @@ if (!exists(".pipeline_cfg", envir = .GlobalEnv) || is.null(.pipeline_cfg)) {
   )
 }
 
-if (!exists("crew_listen_host", mode = "function")) {
-  source(
-    file.path(.pipeline_cfg$pipeline_root, "functions", "load_pipeline_config.R"),
-    local = FALSE
-  )
-}
-
 pipeline_root <- .pipeline_cfg$pipeline_root
 functions_dir <- file.path(pipeline_root, "functions")
 
@@ -28,15 +21,12 @@ functions_dir <- file.path(pipeline_root, "functions")
 if (is.null(.slurm_lines) || !nzchar(.slurm_lines)) {
   stop("slurm.script_lines missing from config", call. = FALSE)
 }
-.crew_host <- crew_listen_host(site = .pipeline_cfg$site)
 .use_crew <- isTRUE(.pipeline_cfg$use_crew %||% TRUE)
 .gene_list <- .pipeline_cfg$gene_list
 .version_prefix <- .pipeline_cfg$version_prefix %||% "V2A"
-
-# Site resource overrides (workers / CPU / memory / time only)
-.ctrl_mini <- .pipeline_cfg$controllers$elastic_mini %||% list()
-.ctrl_multi <- .pipeline_cfg$controllers$elastic_multi_cores %||% list()
-.ctrl_big <- .pipeline_cfg$controllers$elastic_big_mem %||% list()
+# Optional YAML resource overrides (may be empty list)
+.resources <- .pipeline_cfg$controllers %||% list()
+.site <- .pipeline_cfg$site
 
 cli::cli_alert_info("targets pipeline cell type: {cur_ct}")
 cli::cli_alert_info("pseudobulk h5ad: {.path {(.hdf5_abs)}}")
@@ -70,20 +60,18 @@ tar_script_expr <-
       functions_dir <- FUNCTIONS_DIR
       gene_list <- GENE_LIST
       campaign_version <- VERSION_PREFIX
+      `%||%` <- function(a, b) if (!is.null(a)) a else b
+      slurm_lines <- SLURM_LINES
+      resources <- RESOURCES
+      site <- SITE
 
-      # Site-specific resource overrides from YAML
-      workers_mini <- as.integer(CTRL_MINI$workers %||% 500L)
-      workers_multi <- as.integer(CTRL_MULTI$workers %||% 256L)
-      workers_big <- as.integer(CTRL_BIG$workers %||% 4L)
-      mem_mini <- CTRL_MINI$memory_gigabytes_required %||% c(20, 40, 80, 160)
-      mem_multi <- CTRL_MULTI$memory_gigabytes_required %||% c(20, 40, 80, 160)
-      mem_big <- CTRL_BIG$memory_gigabytes_required %||% c(80, 160)
-      cpus_mini <- as.integer(CTRL_MINI$cpus_per_task %||% 1L)
-      cpus_multi <- as.integer(CTRL_MULTI$cpus_per_task %||% 8L)
-      cpus_big <- as.integer(CTRL_BIG$cpus_per_task %||% 2L)
-      time_mini <- CTRL_MINI$time_minutes %||% c(240, 240, 240, 240, 1440, 1440)
-      time_multi <- CTRL_MULTI$time_minutes %||% c(240, 240, 240, 240, 1440, 1440)
-      time_big <- CTRL_BIG$time_minutes %||% c(240, 240, 240, 240, 1440, 1440)
+      # Resolve listen address on the targets master when crew is enabled.
+      # Phoenix: InfiniBand / 10.34.* selection (Phase 2C). Else: crew default (NULL).
+      crew_host <- NULL
+      if (isTRUE(USE_CREW)) {
+        source(file.path(functions_dir, "crew_listen_host.R"), local = FALSE)
+        crew_host <- resolve_crew_listen_host(site = site)
+      }
 
       sanitize_se_colnames <- function(se) {
         cd <- SummarizedExperiment::colData(se)
@@ -97,8 +85,8 @@ tar_script_expr <-
         se
       }
 
-      # Common lifecycle settings are defined here (not YAML).
-      # Site YAML overrides workers / CPU / memory / time only.
+      # Production resource defaults are defined once here.
+      # Site YAML may supply optional overrides via `resources` (controllers:).
       tar_option_set(
         memory = "transient",
         garbage_collection = 100,
@@ -111,54 +99,73 @@ tar_script_expr <-
         format = "rds",
         controller = if (isTRUE(USE_CREW)) {
           crew_controller_group(
+
             crew_controller_slurm(
               name = "elastic_mini",
-              workers = workers_mini,
-              host = CREW_HOST,
+              workers = resources$elastic_mini$workers %||% 500L,
+              host = crew_host,
               tasks_max = 200,
               seconds_idle = 600,
               seconds_interval = 10,
               crashes_max = 7,
               options_cluster = crew_options_slurm(
-                script_lines = SLURM_LINES,
-                memory_gigabytes_required = mem_mini,
-                cpus_per_task = cpus_mini,
-                time_minutes = time_mini,
+                script_lines = slurm_lines,
+                memory_gigabytes_required =
+                  resources$elastic_mini$memory_gigabytes_required %||%
+                  c(20, 40, 80, 160),
+                cpus_per_task =
+                  resources$elastic_mini$cpus_per_task %||% 1L,
+                time_minutes =
+                  resources$elastic_mini$time_minutes %||%
+                  c(240, 240, 240, 240, 1440, 1440),
                 verbose = TRUE
               )
             ),
+
             crew_controller_slurm(
               name = "elastic_multi_cores",
-              workers = workers_multi,
-              host = CREW_HOST,
+              workers = resources$elastic_multi_cores$workers %||% 256L,
+              host = crew_host,
               tasks_max = 25,
               seconds_idle = 300,
               seconds_interval = 10,
               crashes_max = 7,
               options_cluster = crew_options_slurm(
-                script_lines = SLURM_LINES,
-                memory_gigabytes_required = mem_multi,
-                cpus_per_task = cpus_multi,
-                time_minutes = time_multi,
+                script_lines = slurm_lines,
+                memory_gigabytes_required =
+                  resources$elastic_multi_cores$memory_gigabytes_required %||%
+                  c(20, 40, 80, 160),
+                cpus_per_task =
+                  resources$elastic_multi_cores$cpus_per_task %||% 8L,
+                time_minutes =
+                  resources$elastic_multi_cores$time_minutes %||%
+                  c(240, 240, 240, 240, 1440, 1440),
                 verbose = TRUE
               )
             ),
+
             crew_controller_slurm(
               name = "elastic_big_mem",
-              workers = workers_big,
-              host = CREW_HOST,
+              workers = resources$elastic_big_mem$workers %||% 4L,
+              host = crew_host,
               tasks_max = 5,
               seconds_idle = 30,
               seconds_interval = 10,
               crashes_max = 5,
               options_cluster = crew_options_slurm(
-                script_lines = SLURM_LINES,
-                memory_gigabytes_required = mem_big,
-                cpus_per_task = cpus_big,
-                time_minutes = time_big,
+                script_lines = slurm_lines,
+                memory_gigabytes_required =
+                  resources$elastic_big_mem$memory_gigabytes_required %||%
+                  c(80, 160),
+                cpus_per_task =
+                  resources$elastic_big_mem$cpus_per_task %||% 2L,
+                time_minutes =
+                  resources$elastic_big_mem$time_minutes %||%
+                  c(240, 240, 240, 240, 1440, 1440),
                 verbose = TRUE
               )
             )
+
           )
         } else NULL
       )
@@ -609,11 +616,9 @@ tar_script_expr <-
     HDF5_ABS = .hdf5_abs,
     FUNCTIONS_DIR = functions_dir,
     SLURM_LINES = .slurm_lines,
-    CREW_HOST = .crew_host,
     USE_CREW = .use_crew,
-    CTRL_MINI = .ctrl_mini,
-    CTRL_MULTI = .ctrl_multi,
-    CTRL_BIG = .ctrl_big,
+    RESOURCES = .resources,
+    SITE = .site,
     GENE_LIST = .gene_list,
     VERSION_PREFIX = .version_prefix
   ))

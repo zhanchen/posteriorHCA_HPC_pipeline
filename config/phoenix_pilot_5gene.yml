@@ -1,7 +1,6 @@
 # SUPERSEDED for new runs by config/phoenix_pilot_2d.yml (Phase 2D).
-# Phoenix five-gene plasma pilot (Phase 2C)
+# Phoenix five-gene plasma pilot (Phase 2C). Controllers: differences from R defaults only.
 # Independent store from 1-gene pilot and production V2A.
-# Genes chosen for expression level / zero-count diversity among available Ensembl IDs.
 
 site: phoenix
 pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
@@ -18,12 +17,7 @@ manifest: config/cell_type_manifest.csv
 pilot:
   cell_type: plasma
   # Rationale (plasma probe on first 300 profiles):
-  #   MZB1      high expr, ~3% zero
-  #   XBP1      high expr, ~2% zero (UPR / plasma secretory)
-  #   TNFRSF17  mid expr, ~7% zero (BCMA)
-  #   PRDM1     mid expr, ~12% zero (BLIMP1)
-  #   SDC1      lower expr, ~48% zero (CD138)
-  # JCHAIN absent from v2 gene universe (Ensembl ID not present).
+  #   MZB1, XBP1, TNFRSF17, PRDM1, SDC1 — Ensembl IDs (JCHAIN absent from v2).
   gene_list:
     - ENSG00000170476
     - ENSG00000100219
@@ -37,7 +31,6 @@ pilot:
     ENSG00000057657: PRDM1
     ENSG00000115884: SDC1
 
-
 slurm:
   script_lines: |
     #SBATCH -A saigencir003
@@ -50,18 +43,17 @@ slurm:
 targets:
   use_crew: true
   store_name: _targets
-  cue_mode: never
 
 watchdog:
   idle_minutes: 60
   poll_seconds: 120
   max_restarts: 2
 
+# Historical Phase 2C CPU=2 for multi_cores retained (differs from production 8).
 controllers:
   elastic_mini:
     workers: 4
     memory_gigabytes_required: [20, 40]
-    cpus_per_task: 1
     time_minutes: [120, 240]
   elastic_multi_cores:
     workers: 4
@@ -71,6 +63,5 @@ controllers:
   elastic_big_mem:
     workers: 2
     memory_gigabytes_required: [80]
-    cpus_per_task: 2
     time_minutes: [240, 480]
 

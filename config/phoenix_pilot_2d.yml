@@ -1,4 +1,5 @@
-# Phoenix plasma pilot (Phase 2D/2G). Independent campaign store.
+# Phoenix plasma pilot (Phase 2D/2H). Independent campaign store.
+# Controllers list only differences from production defaults in dynamic_tar_script.R.
 # Do not submit fitting jobs until human review approval.
 
 site: phoenix
@@ -40,21 +41,19 @@ watchdog:
   poll_seconds: 120
   max_restarts: 2
 
+# Differences only (CPU matches production defaults → omitted).
 controllers:
   elastic_mini:
     workers: 4
     memory_gigabytes_required: [20, 40]
-    cpus_per_task: 1
     time_minutes: [120, 240]
   elastic_multi_cores:
     workers: 4
     memory_gigabytes_required: [20, 40]
-    cpus_per_task: 8
     time_minutes: [240, 480]
   elastic_big_mem:
     workers: 2
     memory_gigabytes_required: [80]
-    cpus_per_task: 2
     time_minutes: [240, 480]
 
 notes:

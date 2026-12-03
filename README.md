@@ -69,10 +69,10 @@ Fitting cores: `parallelly::availableCores()` (scheduler requests 8 CPUs).
 
 | Location | Contents |
 |----------|----------|
-| Site YAML | Paths, campaign ID, complete `slurm.script_lines`, resource overrides (workers / CPU / memory / time), optional pilot gene list |
-| `dynamic_tar_script.R` | Scientific model, controller lifecycle (`tasks_max`, `seconds_*`, `crashes_max`), targets graph |
+| Site YAML | Paths, campaign ID, complete `slurm.script_lines`, optional resource overrides (differences only), optional pilot gene list |
+| `dynamic_tar_script.R` | Scientific model; three controllers with production defaults and lifecycle knobs defined once |
 
-Do **not** put MCMC / formula / prior knobs in YAML.
+Production YAML omits `controllers:` when all defaults apply. Do **not** put MCMC / formula / prior knobs in YAML.
 
 ## Campaign isolation
 

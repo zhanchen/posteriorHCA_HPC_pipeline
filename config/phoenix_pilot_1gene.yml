@@ -1,5 +1,5 @@
 # SUPERSEDED for new runs by config/phoenix_pilot_2d.yml (Phase 2D).
-# Phoenix single-gene plasma pilot (Phase 2C)
+# Phoenix single-gene plasma pilot (Phase 2C). Controllers: differences from R defaults only.
 # Independent store from five-gene pilot and production V2A.
 # Input gene IDs are Ensembl (H5AD v2 has no symbol rowData).
 
@@ -23,7 +23,6 @@ pilot:
   gene_symbols:
     ENSG00000170476: MZB1
 
-
 slurm:
   script_lines: |
     #SBATCH -A saigencir003
@@ -36,18 +35,17 @@ slurm:
 targets:
   use_crew: true
   store_name: _targets
-  cue_mode: never
 
 watchdog:
   idle_minutes: 60
   poll_seconds: 120
   max_restarts: 2
 
+# Historical Phase 2C CPU=2 for multi_cores retained (differs from production 8).
 controllers:
   elastic_mini:
     workers: 2
     memory_gigabytes_required: [20, 40]
-    cpus_per_task: 1
     time_minutes: [120, 240]
   elastic_multi_cores:
     workers: 2
@@ -57,6 +55,5 @@ controllers:
   elastic_big_mem:
     workers: 1
     memory_gigabytes_required: [80]
-    cpus_per_task: 2
     time_minutes: [240, 480]
 
