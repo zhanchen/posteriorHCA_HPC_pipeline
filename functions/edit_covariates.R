@@ -971,12 +971,7 @@ edit_covariates = function(tbl){
       candidates <- c(
         disease_csv,
         if (nzchar(root)) file.path(root, "config/resources/disease_data_grouped_further.csv") else NA_character_,
-        "config/resources/disease_data_grouped_further.csv",
-        file.path(
-          "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-          "config/resources/disease_data_grouped_further.csv"
-        ),
-        "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/Mangiola_ImmuneAtlas/disease_data_grouped_further.csv"
+        "config/resources/disease_data_grouped_further.csv"
       )
       candidates <- candidates[!is.na(candidates) & nzchar(candidates)]
       hit <- candidates[file.exists(candidates)]

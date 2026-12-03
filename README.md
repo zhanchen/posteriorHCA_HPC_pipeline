@@ -22,7 +22,7 @@ TAR_SCRIPTS/
 │   ├── pawsey.yml              # Setonix template (placeholders)
 │   └── cell_type_manifest.csv  # 34 published types retained
 ├── functions/
-│   ├── model_spec.R            # formulas, priors, MCMC, offset, fit_gene_brmde()
+│   ├── adjust_expression.R     # tissue/age adjustment + tissue contrasts
 │   ├── adjust_expression.R     # brmDE::adjust_gene wrappers
 │   ├── design_diagnostics.R    # design-matrix / coverage helpers
 │   ├── fit_to_age_monotonic_changes.R
@@ -65,8 +65,7 @@ Abundance (one-sided; brmDE appends `offset(offset)`):
 ```
 
 Dispersion: `shape ~ 1`. Family: ZINB. Explicit settings live in
-`functions/model_spec.R` and `config/phoenix.yml` (`mcmc_profile`,
-`use_dispersion_prior`, `offset_convention`, `coefficient_prior_scale`).
+`dynamic_tar_script.R (estimates_chunk)` and `config/phoenix.yml` (site YAML for HPC paths/controllers; scientific settings are in `dynamic_tar_script.R`.
 
 ## Campaign isolation
 
@@ -84,7 +83,6 @@ Dispersion: `shape ~ 1`. Family: ZINB. Explicit settings live in
 | `input.h5ad` | Merged HCA 2024–2025 v2 pseudobulk |
 | `output.root` / `version_prefix` | `NEW_CELL_TYPE_V2A` / `V2A` |
 | `model.mcmc_profile` | `pilot` \| `production` \| `legacy_like` |
-| `model.use_dispersion_prior` | Optional edgeR→shape prior (default `false`) |
 | `model.coefficient_prior_scale` | Proposed `1.4` (~2 log2FC) |
 | `targets.cue_mode` | `never` |
 | `manifest` | All 34 published types |

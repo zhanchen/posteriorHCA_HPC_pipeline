@@ -1,4 +1,4 @@
-#' Project-specific expression adjustment and tissue contrasts (Phase 2B/2D).
+#' Project-specific expression adjustment and tissue contrasts.
 #'
 #' Under the fixed-effect tissue model there is no tissue random effect.
 #'
@@ -9,18 +9,15 @@
 #' random effects are dropped (`re_formula = NA`). Offset is set to
 #' `offset_reference`.
 #'
-#' **Phase 2D absolute offset:** model fits use `offset = log(effective_library_size)`.
-#' For response-scale adjusted expression that preserves the historical
-#' reference-library scale, pass `offset_reference = log(effective_library_size)`
-#' of the campaign reference sample (see `reference_scale` target). Do **not**
-#' use `0` unless an effective library size of 1 is intended.
+#' **Absolute offset:** model fits use `offset = log(effective_library_size)`.
+#' For response-scale adjusted expression that preserves the reference-library
+#' scale, pass `offset_reference = log(effective_library_size)` of the campaign
+#' reference sample (`colData(reference_scale)$offset`). An offset of `0` is
+#' **not** a valid fallback under this convention.
 #' Linpred contrasts may still use a common offset of 0 (shared term cancels).
 #'
 #' **Nullify semantics:** brmDE sets columns to `NA`. With treatment contrasts,
-#' that is **not** identical to fixing the covariate at its reference level;
-#' it asks brms to omit that predictor contribution in the fitted component.
-#' Reviewers must treat this as the brmDE-defined operation, not as
-#' "set to reference".
+#' that is **not** identical to fixing the covariate at its reference level.
 #'
 #' ### `adjust_tissue` (Estimand A, tissue baseline)
 #' Nullify assay, ethnicity, age, sex (and disease if present); drop dataset RE.
@@ -30,15 +27,16 @@
 #' This is **not** equivalent to the legacy global-age adjusted matrix.
 #' Downstream target name remains `adjust_age` for graph compatibility.
 #'
-#' ## Estimand B — Within-tissue age-associated contrast (candidate helper)
-#' `age_associated_contrast()` returns, per sample,
-#'   η(tissue, observed_age, sex, ethnicity) − η(tissue, reference_age, sex, ethnicity)
-#' on the linpred scale (dataset RE excluded). This is an age **contrast**,
-#' not a residual-based adjusted count matrix.
-#'
-#' Do not silently replace the `adjust_age` target with Estimand B.
+#' Experimental within-tissue age contrast lives in
+#' `scripts/experimental/age_associated_contrast.R` (not wired into production).
 
-adjust_tissue <- function(fit, sample_ids = NULL, offset_reference = 0, robust = TRUE) {
+adjust_tissue <- function(fit, sample_ids = NULL, offset_reference, robust = TRUE) {
+  if (missing(offset_reference) || length(offset_reference) != 1L || is.na(offset_reference)) {
+    stop(
+      "offset_reference is required (log effective library size of the reference sample)",
+      call. = FALSE
+    )
+  }
   nullify <- intersect(
     c(
       "assay_groups_altered", "ethnicity_groups",
@@ -59,7 +57,13 @@ adjust_tissue <- function(fit, sample_ids = NULL, offset_reference = 0, robust =
 }
 
 #' Estimand A (age/sex retained). Used by the existing `adjust_age` target.
-adjust_age_effect <- function(fit, sample_ids = NULL, offset_reference = 0, robust = TRUE) {
+adjust_age_effect <- function(fit, sample_ids = NULL, offset_reference, robust = TRUE) {
+  if (missing(offset_reference) || length(offset_reference) != 1L || is.na(offset_reference)) {
+    stop(
+      "offset_reference is required (log effective library size of the reference sample)",
+      call. = FALSE
+    )
+  }
   nullify <- intersect(
     c("assay_groups_altered", "ethnicity_groups", "disease_groups_altered"),
     names(fit$data)
@@ -76,75 +80,11 @@ adjust_age_effect <- function(fit, sample_ids = NULL, offset_reference = 0, robu
   dplyr::select(out, dplyr::starts_with("adjusted___"), dplyr::any_of("sample_id"))
 }
 
-#' Estimand B (candidate): within-tissue age linpred contrast vs reference age.
-#'
-#' Not wired into the `adjust_age` target until scientific approval.
-age_associated_contrast <- function(
-    fit,
-    reference_age = "5",
-    sample_ids = NULL,
-    robust = TRUE
-) {
-  dat <- fit$data
-  stopifnot(all(c("tissue_groups", "age_decade") %in% names(dat)))
-  assay_col <- assay_column_name(dat)
-
-  # Use the SAME offset for observed and reference profiles so Δ isolates age.
-  nd_obs <- dat
-  nd_ref <- dat
-  nd_ref$age_decade <- reference_age
-  if ("offset" %in% names(dat)) {
-    nd_obs$offset <- 0
-    nd_ref$offset <- 0
-  }
-  for (nm in c("dataset_id_altered", "dataset_id")) {
-    if (nm %in% names(nd_obs)) {
-      nd_obs[[nm]] <- NA
-      nd_ref[[nm]] <- NA
-    }
-  }
-  draws_obs <- brms::posterior_linpred(
-    fit, newdata = nd_obs, re_formula = NA, allow_new_levels = TRUE
-  )
-  draws_ref <- brms::posterior_linpred(
-    fit, newdata = nd_ref, re_formula = NA, allow_new_levels = TRUE
-  )
-  stopifnot(identical(dim(draws_obs), dim(draws_ref)))
-  delta <- draws_obs - draws_ref
-  est <- if (isTRUE(robust)) {
-    apply(delta, 2, stats::median)
-  } else {
-    colMeans(delta)
-  }
-  out <- tibble::tibble(
-    age_contrast___Estimate = as.numeric(est),
-    age_contrast___Q2.5 = apply(delta, 2, stats::quantile, probs = 0.025),
-    age_contrast___Q97.5 = apply(delta, 2, stats::quantile, probs = 0.975),
-    scale = "log_mu_linpred",
-    reference_age = as.character(reference_age),
-    estimand = "B_within_tissue_age_contrast",
-    schema_version = "phase2b_v1"
-  )
-  if (!is.null(sample_ids)) {
-    if (length(sample_ids) != nrow(out)) {
-      warning(
-        "sample_ids length (", length(sample_ids),
-        ") != n rows in fit$data (", nrow(out), "); not binding.",
-        call. = FALSE
-      )
-    } else {
-      out$sample_id <- sample_ids
-    }
-  }
-  out
-}
-
 #' Tissue leave-one-out prediction contrast (includes reference tissue).
 #'
 #' For each tissue t at a fixed demographic/assay reference profile:
 #'   Δ(t) = η(t) − mean_{u ≠ t} η(u)
 #' Equal tissue weights. Dataset RE excluded; common offset 0.
-#' Independent of treatment-contrast reference coding.
 hypothesis_tissue_fixed_effects <- function(
     fit,
     sex_ref = NULL,
@@ -193,7 +133,6 @@ hypothesis_tissue_fixed_effects <- function(
     )
   }))
 
-  # Matrix: draws × tissues
   lp <- brms::posterior_linpred(
     fit, newdata = nd, re_formula = NA, allow_new_levels = TRUE
   )

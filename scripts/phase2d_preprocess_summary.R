@@ -30,7 +30,17 @@ ct <- "plasma"
 out <- file.path(root, "reports", "phase_02d_preprocess_summary.txt")
 
 source(file.path(root, "functions", "edit_covariates.R"), local = FALSE)
-source(file.path(root, "functions", "model_spec.R"), local = FALSE)
+sanitize_se_colnames <- function(se) {
+  cd <- SummarizedExperiment::colData(se)
+  names(cd) <- gsub("_+", "_", names(cd))
+  SummarizedExperiment::colData(se) <- cd
+  rd <- SummarizedExperiment::rowData(se)
+  if (!is.null(rd) && ncol(rd)) {
+    names(rd) <- gsub("_+", "_", names(rd))
+    SummarizedExperiment::rowData(se) <- rd
+  }
+  se
+}
 Sys.setenv(
   DISEASE_GROUPS_FURTHER_CSV = file.path(
     root, "config/resources/disease_data_grouped_further.csv"

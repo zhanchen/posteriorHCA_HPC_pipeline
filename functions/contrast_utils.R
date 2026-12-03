@@ -138,63 +138,51 @@ summarise_delta_draws <- function(delta, robust = TRUE) {
   )
 }
 
-#' Align external pseudobulk profile IDs to rows of fit$data when possible.
+#' Align modelling sample IDs to rows of fit$data via `pseudobulk_id`.
+#'
+#' Contract: the modelling SE stores unique `pseudobulk_id` in colData, and
+#' brmDE is expected to retain that column in `fit$data`. No positional
+#' fallback — failure is explicit.
+#'
+#' Runtime assumption (deferred verification): brmDE 0.1.3 preserves
+#' `pseudobulk_id` in the modelling data frame used by adjust_gene().
 align_sample_ids <- function(fit, sample_ids) {
-  n <- nrow(fit$data)
   if (is.null(sample_ids)) {
     return(list(
       ok = FALSE, sample_ids = NULL, message = "sample_ids is NULL",
       matched_by = NA_character_
     ))
   }
-  id_cols <- intersect(
-    c(
-      "pseudobulk_id", "sample_id", "pseudobulk_sample_id", ".sample",
-      "sample", "barcode", "cell"
-    ),
-    names(fit$data)
-  )
-  if (length(id_cols)) {
-    col <- id_cols[[1]]
-    fit_ids <- as.character(fit$data[[col]])
-    sample_ids <- as.character(sample_ids)
-    if (length(unique(fit_ids)) != length(fit_ids)) {
-      return(list(
-        ok = FALSE, sample_ids = NULL, matched_by = col,
-        message = paste0("duplicate identifiers in fit$data$", col)
-      ))
-    }
-    if (!all(fit_ids %in% sample_ids)) {
-      missing <- setdiff(fit_ids, sample_ids)
-      return(list(
-        ok = FALSE, sample_ids = NULL, matched_by = col,
-        message = paste0(
-          length(missing), " fit$data$", col,
-          " values absent from sample_ids; e.g. ",
-          paste(utils::head(missing, 3), collapse = ", ")
-        )
-      ))
-    }
-    return(list(
-      ok = TRUE, sample_ids = fit_ids, matched_by = col,
-      message = paste0("aligned by ", col)
-    ))
-  }
-  if (length(sample_ids) != n) {
+  if (!"pseudobulk_id" %in% names(fit$data)) {
     return(list(
       ok = FALSE,
       sample_ids = NULL,
-      matched_by = "position",
+      matched_by = NA_character_,
+      message = "fit$data$pseudobulk_id missing"
+    ))
+  }
+  fit_ids <- as.character(fit$data$pseudobulk_id)
+  sample_ids <- as.character(sample_ids)
+  if (length(unique(fit_ids)) != length(fit_ids)) {
+    return(list(
+      ok = FALSE, sample_ids = NULL, matched_by = "pseudobulk_id",
+      message = "duplicate identifiers in fit$data$pseudobulk_id"
+    ))
+  }
+  if (!all(fit_ids %in% sample_ids)) {
+    missing <- setdiff(fit_ids, sample_ids)
+    return(list(
+      ok = FALSE, sample_ids = NULL, matched_by = "pseudobulk_id",
       message = paste0(
-        "no ID column in fit$data; sample_ids length ", length(sample_ids),
-        " != fit$data rows ", n
+        length(missing), " fit$data$pseudobulk_id values absent from sample_ids; e.g. ",
+        paste(utils::head(missing, 3), collapse = ", ")
       )
     ))
   }
   list(
     ok = TRUE,
-    sample_ids = as.character(sample_ids),
-    matched_by = "position",
-    message = "positional alignment (no sample ID column in fit$data)"
+    sample_ids = fit_ids,
+    matched_by = "pseudobulk_id",
+    message = "aligned by pseudobulk_id"
   )
 }

@@ -16,19 +16,13 @@ manifest: config/cell_type_manifest.csv
 
 pilot:
   cell_type: plasma
-  # Explicit gene list preferred; gene_limit is a hard cap after the list filter
-  gene_list: []
-  gene_limit: 5
+  gene_list:
+    - ENSG00000170476
+    - ENSG00000100219
+    - ENSG00000048462
+    - ENSG00000057657
+    - ENSG00000115884
 
-model:
-  mcmc_profile: pilot
-  use_dispersion_prior: false
-  offset_convention: legacy_reciprocal_multiplier
-  coefficient_prior_scale: 1.4
-  # Must be <= controllers.elastic_multi_cores.cpus_per_task
-  # brmDE: cores = fitting_cores; threads_per_chain = floor(cores / chains)
-  fitting_cores: 2
-  family: zero_inflated_negbinomial
 
 slurm:
   account: saigencir003
@@ -74,15 +68,6 @@ controllers:
     memory_gigabytes_required: [80]
     cpus_per_task: 2
     time_minutes: [240, 480]
-  elastic_big_30_cores:
-    workers: 0
-    tasks_max: 1
-    seconds_idle: 30
-    seconds_interval: 10
-    crashes_max: 1
-    memory_gigabytes_required: [160]
-    cpus_per_task: 2
-    time_minutes: [60]
 
 r_env:
   activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
@@ -92,4 +77,4 @@ r_env:
 
 notes:
   - Pilot stores under NEW_CELL_TYPE_V2A_PILOT only.
-  - gene_limit / gene_list prevent transcriptome-wide expansion.
+  - Explicit gene_list prevents transcriptome-wide expansion.

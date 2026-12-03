@@ -1,5 +1,6 @@
-# Setonix / Pawsey — Phase 2A TEMPLATE (not runtime-validated)
+# Setonix / Pawsey — TEMPLATE (not runtime-validated)
 # Fill every <PLACEHOLDER_*> from Pawsey project documentation before use.
+# Scientific model settings live in dynamic_tar_script.R.
 
 site: pawsey
 pipeline_root: <PLACEHOLDER_PIPELINE_ROOT>
@@ -13,16 +14,11 @@ output:
 
 manifest: config/cell_type_manifest.csv
 
-model:
-  mcmc_profile: pilot
-  use_dispersion_prior: false
-  offset_convention: legacy_reciprocal_multiplier
-  coefficient_prior_scale: 1.4
-  family: zero_inflated_negbinomial
-
 slurm:
   account: <PLACEHOLDER_SLURM_ACCOUNT>
   partition: <PLACEHOLDER_PARTITION>
+  # Prefer complete scheduler script lines via account/partition + activate,
+  # or add site-specific directives here:
   extra_script_lines:
     - "#SBATCH --export=ALL"
 
@@ -56,25 +52,17 @@ controllers:
     cpus_per_task: 8
     time_minutes: [240, 240, 240, 240, 1440, 1440]
   elastic_big_mem:
-    workers: 150
-    tasks_max: 20
+    workers: 4
+    tasks_max: 5
     seconds_idle: 30
     seconds_interval: 10
     crashes_max: 5
     memory_gigabytes_required: [80, 160]
     cpus_per_task: 2
     time_minutes: [240, 240, 240, 240, 1440, 1440]
-  elastic_big_30_cores:
-    workers: 150
-    tasks_max: 20
-    seconds_idle: 30
-    seconds_interval: 10
-    crashes_max: 5
-    memory_gigabytes_required: [160, 200, 400]
-    cpus_per_task: 30
-    time_minutes: [240, 240, 240, 240, 1440, 1440]
 
 r_env:
+  # Must provide R >= 4.6 for current brmDE; do not reuse historical R_443.
   activate: <PLACEHOLDER_R_ACTIVATION>
   cmdstan_path: <PLACEHOLDER_CMDSTAN_PATH>
   notes: >

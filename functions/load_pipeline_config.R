@@ -1,49 +1,23 @@
-# Load YAML pipeline config and resolve portable paths.
-# Used by batch_run.R and dynamic_tar_script.R.
+# Thin YAML config loader for the posteriorHCA HPC pipeline.
+# Scientific model settings live in dynamic_tar_script.R, not here.
 
 `%||%` <- function(a, b) if (!is.null(a)) a else b
-
-pipeline_script_dir <- function() {
-  args <- commandArgs(trailingOnly = FALSE)
-  file_arg <- grep("^--file=", args, value = TRUE)
-  if (length(file_arg) == 1L) {
-    return(dirname(normalizePath(sub("^--file=", "", file_arg), mustWork = FALSE)))
-  }
-  if (sys.nframe() > 0L) {
-    for (i in seq_len(sys.nframe())) {
-      f <- sys.frame(i)$ofile
-      if (!is.null(f)) {
-        return(dirname(normalizePath(f, mustWork = FALSE)))
-      }
-    }
-  }
-  normalizePath(".", winslash = "/", mustWork = FALSE)
-}
 
 default_pipeline_root <- function() {
   env <- Sys.getenv("POSTERIOR_HCA_PIPELINE_ROOT", unset = "")
   if (nzchar(env)) {
     return(normalizePath(env, winslash = "/", mustWork = FALSE))
   }
-  # Prefer repository root (parent of functions/ when this file is sourced).
-  here <- pipeline_script_dir()
-  if (basename(here) == "functions") {
-    return(normalizePath(dirname(here), winslash = "/", mustWork = FALSE))
-  }
-  if (file.exists(file.path(here, "dynamic_tar_script.R"))) {
-    return(normalizePath(here, winslash = "/", mustWork = FALSE))
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) == 1L) {
+    d <- dirname(normalizePath(sub("^--file=", "", file_arg), mustWork = FALSE))
+    if (basename(d) == "functions") {
+      return(normalizePath(dirname(d), winslash = "/", mustWork = FALSE))
+    }
+    return(normalizePath(d, winslash = "/", mustWork = FALSE))
   }
   normalizePath(".", winslash = "/", mustWork = FALSE)
-}
-
-require_yaml <- function() {
-  if (!requireNamespace("yaml", quietly = TRUE)) {
-    stop(
-      "Package 'yaml' is required to load pipeline config. ",
-      "Install with install.packages('yaml').",
-      call. = FALSE
-    )
-  }
 }
 
 is_placeholder <- function(x) {
@@ -52,8 +26,18 @@ is_placeholder <- function(x) {
   grepl("^<.*>$", x) || identical(x, "TODO") || !nzchar(x)
 }
 
+#' Normalise optional pilot gene_list; empty / null → NULL.
+normalise_gene_list <- function(x) {
+  if (is.null(x)) return(NULL)
+  x <- as.character(unlist(x, use.names = FALSE))
+  x <- x[!is.na(x) & nzchar(x)]
+  if (!length(x)) NULL else x
+}
+
 load_pipeline_config <- function(config_path, validate = TRUE) {
-  require_yaml()
+  if (!requireNamespace("yaml", quietly = TRUE)) {
+    stop("Package 'yaml' is required. Install with install.packages('yaml').", call. = FALSE)
+  }
   config_path <- normalizePath(config_path, winslash = "/", mustWork = TRUE)
   raw <- yaml::read_yaml(config_path)
 
@@ -63,24 +47,23 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
   }
   pipeline_root <- normalizePath(pipeline_root, winslash = "/", mustWork = FALSE)
 
-  fun_dir <- file.path(pipeline_root, "functions")
-  resolve_helper <- function(name) {
-    p <- file.path(fun_dir, name)
-    normalizePath(p, winslash = "/", mustWork = FALSE)
+  mp <- raw$manifest %||% file.path(pipeline_root, "config", "cell_type_manifest.csv")
+  if (!grepl("^/", mp) && !grepl("^[A-Za-z]:", mp)) {
+    mp <- file.path(pipeline_root, mp)
   }
 
   cfg <- list(
     config_path = config_path,
     site = raw$site %||% NA_character_,
     pipeline_root = pipeline_root,
-    input_h5ad = raw$input$h5ad %||% raw$input_h5ad,
-    output_root = raw$output$root %||% raw$output_root,
+    input_h5ad = raw$input$h5ad,
+    output_root = raw$output$root,
     version_prefix = raw$output$version_prefix %||% "V2A",
     store_name = raw$targets$store_name %||% "_targets",
     tar_cue_mode = raw$targets$cue_mode %||% "never",
     use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
-    slurm_account = raw$slurm$account %||% NA_character_,
-    slurm_partition = raw$slurm$partition %||% NULL,
+    slurm_account = raw$slurm$account,
+    slurm_partition = raw$slurm$partition,
     slurm_extra_script_lines = raw$slurm$extra_script_lines %||% character(),
     controllers = raw$controllers %||% list(),
     watchdog = raw$watchdog %||% list(
@@ -88,49 +71,19 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
       poll_seconds = 600,
       max_restarts = 3
     ),
-    model = list(
-      chains = as.integer(raw$model$chains %||% 2L),
-      cores = as.integer(raw$model$cores %||% raw$model$fitting_cores %||% 8L),
-      draws_warmup = as.integer(raw$model$draws_warmup %||% 400L),
-      draws_sampling = as.integer(raw$model$draws_sampling %||% 500L),
-      adapt_delta = raw$model$adapt_delta %||% 0.8,
-      max_treedepth = as.integer(raw$model$max_treedepth %||% 10L),
-      use_dispersion_prior = isTRUE(raw$model$use_dispersion_prior %||% FALSE),
-      coefficient_prior_scale = raw$model$coefficient_prior_scale %||% 1.4,
-      coefficient_prior_df = as.integer(raw$model$coefficient_prior_df %||% 3L),
-      shape_prior_df = as.integer(raw$model$shape_prior_df %||% 3L),
-      # retained alias for older configs
-      fitting_cores = as.integer(raw$model$cores %||% raw$model$fitting_cores %||% 8L)
-    ),
-    pilot = list(
-      gene_limit = raw$pilot$gene_limit %||% NULL,
-      gene_list = raw$pilot$gene_list %||% NULL,
-      cell_type = raw$pilot$cell_type %||% NULL
-    ),
-    manifest_path = {
-      mp <- raw$manifest %||% file.path(pipeline_root, "config", "cell_type_manifest.csv")
-      if (!grepl("^/", mp) && !grepl("^[A-Za-z]:", mp)) {
-        mp <- file.path(pipeline_root, mp)
-      }
-      mp
-    },
-    helpers = list(
-      edit_covariates = resolve_helper("edit_covariates.R"),
-      remove_unwanted_effect = resolve_helper("remove_unwanted_effect.R"),
-      get_adjusted_matrix = resolve_helper("get_adjusted_matrix.R"),
-      fit_to_age_monotonic_changes = resolve_helper("fit_to_age_monotonic_changes.R"),
-      fit_to_sex_differ_at_decades = resolve_helper("fit_to_sex_differ_at_decades.R"),
-      model_spec = resolve_helper("model_spec.R"),
-      adjust_expression = resolve_helper("adjust_expression.R"),
-      watchdog_tar_make = resolve_helper("watchdog_tar_make.R")
-    ),
+    gene_list = normalise_gene_list(raw$pilot$gene_list),
+    pilot_cell_type = raw$pilot$cell_type %||% NULL,
+    manifest_path = mp,
     r_env = raw$r_env %||% list(),
-    notes = raw$notes %||% character(),
     raw = raw
   )
 
   if (isTRUE(validate)) {
-    validate_pipeline_config(cfg, strict_paths = FALSE)
+    val <- validate_pipeline_config(cfg, strict_paths = FALSE)
+    for (w in val$warnings) warning(w, call. = FALSE)
+    if (!val$ok) {
+      stop(paste(val$problems, collapse = "\n"), call. = FALSE)
+    }
   }
   cfg
 }
@@ -154,10 +107,16 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
     problems <- c(problems, "slurm.account is required when targets.use_crew is true")
   }
 
-  for (nm in names(cfg$helpers)) {
-    if (!file.exists(cfg$helpers[[nm]])) {
-      warnings <- c(warnings, paste0("helper missing: ", cfg$helpers[[nm]]))
+  for (nm in c("elastic_mini", "elastic_multi_cores", "elastic_big_mem")) {
+    if (is.null(cfg$controllers[[nm]])) {
+      problems <- c(problems, paste0("controllers.", nm, " is required"))
     }
+  }
+  if (!is.null(cfg$controllers$elastic_big_30_cores)) {
+    warnings <- c(
+      warnings,
+      "controllers.elastic_big_30_cores is unused and should be removed from config"
+    )
   }
 
   if (!file.exists(cfg$pipeline_root)) {
@@ -168,19 +127,15 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
 }
 
 cell_type_output_dir <- function(cfg, cell_type) {
-  storage <- make.names(cell_type)
-  file.path(
-    cfg$output_root,
-    paste0(cfg$version_prefix, "_", storage)
-  )
+  file.path(cfg$output_root, paste0(cfg$version_prefix, "_", make.names(cell_type)))
 }
 
-#' Prefer a cluster-reachable IP for crew/mirai listen address on Phoenix.
+#' Prefer a cluster-reachable IP for crew/mirai listen address.
 #' Override with env POSTERIOR_HCA_CREW_HOST when needed.
 #'
-#' Compute nodes may expose link-local USB NICs first (169.254.*) and name
-#' InfiniBand `ibs1` rather than `ib0`. Never advertise 169.254/16.
-crew_listen_host <- function() {
+#' Phoenix compute nodes may expose link-local USB NICs first (169.254.*) and
+#' name InfiniBand `ibs1` rather than `ib0`. Never advertise 169.254/16.
+crew_listen_host <- function(site = NULL) {
   env <- Sys.getenv("POSTERIOR_HCA_CREW_HOST", unset = "")
   if (nzchar(env)) {
     return(env)
@@ -196,17 +151,18 @@ crew_listen_host <- function() {
       return(unname(ips[[ib[[1L]]]]))
     }
   }
-  # Drop link-local / APIPA
   keep <- !grepl("^169\\.254\\.", as.character(ips))
   ips2 <- ips[keep]
   if (!length(ips2)) {
     return(unname(ips[[1L]]))
   }
-  # Prefer Phoenix IB fabric then Ethernet fabric
-  for (pat in c("^10\\.34\\.41\\.", "^10\\.34\\.33\\.", "^10\\.34\\.")) {
-    hit <- grepl(pat, as.character(ips2))
-    if (any(hit)) {
-      return(unname(ips2[[which(hit)[[1L]]]]))
+  # Site-specific fabric preference (Phoenix IB / Ethernet ranges)
+  if (is.null(site) || identical(site, "phoenix")) {
+    for (pat in c("^10\\.34\\.41\\.", "^10\\.34\\.33\\.", "^10\\.34\\.")) {
+      hit <- grepl(pat, as.character(ips2))
+      if (any(hit)) {
+        return(unname(ips2[[which(hit)[[1L]]]]))
+      }
     }
   }
   unname(ips2[[1L]])
@@ -221,14 +177,12 @@ slurm_script_lines <- function(cfg) {
     lines <- c(lines, paste0("#SBATCH -p ", cfg$slurm_partition))
   }
   lines <- c(lines, "#SBATCH --export=ALL")
-  # Ensure crew workers activate the same isolated R env as the master
-  act <- cfg$r_env$activate %||% cfg$raw$r_env$activate %||% NULL
+  act <- cfg$r_env$activate %||% NULL
   if (!is.null(act) && !is_placeholder(act) && nzchar(act)) {
     lines <- c(
       lines,
       paste0("source ", act),
       "export R_MAKEVARS_USER=/dev/null",
-      # Ignore user ~/.Rprofile on workers (can alter libPaths / delay dial)
       "export R_PROFILE_USER=/dev/null"
     )
   }
@@ -237,32 +191,32 @@ slurm_script_lines <- function(cfg) {
     lines <- c(lines, as.character(extra))
   }
   if (!length(lines)) {
-    lines <- "#SBATCH -A <ACCOUNT>"
+    stop("slurm script lines are empty; set slurm.account and/or r_env.activate", call. = FALSE)
   }
   paste(lines, collapse = "\n")
 }
 
-#' Fail-closed pilot configuration checks (Phase 2C).
-validate_pilot_config <- function(cfg, cell_type_list) {
-  problems <- character()
-  is_pilot <- grepl("PILOT|pilot", cfg$output_root %||% "") ||
+#' Pilot detection: path/prefix markers or a non-empty gene_list / pilot cell_type.
+#' An empty `pilot:` YAML block must NOT mark a production campaign as pilot.
+is_pilot_campaign <- function(cfg) {
+  grepl("PILOT|pilot", cfg$output_root %||% "") ||
     grepl("PILOT|pilot", cfg$version_prefix %||% "") ||
-    !is.null(cfg$raw$pilot)
-  if (!isTRUE(is_pilot)) {
+    !is.null(cfg$gene_list) ||
+    (!is.null(cfg$pilot_cell_type) && nzchar(as.character(cfg$pilot_cell_type)[[1]]))
+}
+
+validate_pilot_config <- function(cfg, cell_type_list) {
+  if (!is_pilot_campaign(cfg)) {
     return(list(ok = TRUE, problems = character(), is_pilot = FALSE))
   }
-  gl <- cfg$pilot$gene_list %||% cfg$raw$pilot$gene_list
-  lim <- cfg$pilot$gene_limit %||% cfg$raw$pilot$gene_limit
-  pct <- cfg$pilot$cell_type %||% cfg$raw$pilot$cell_type
-  if (is.null(gl) || !length(gl) || all(!nzchar(as.character(gl)))) {
+  problems <- character()
+  if (is.null(cfg$gene_list) || !length(cfg$gene_list)) {
     problems <- c(problems, "pilot.gene_list must be a non-empty explicit gene list")
-  }
-  if (is.null(lim) || !is.finite(as.numeric(lim)) || as.numeric(lim) <= 0) {
-    problems <- c(problems, "pilot.gene_limit must be a positive number")
   }
   if (length(cell_type_list) != 1L) {
     problems <- c(problems, "pilot runs must select exactly one cell type")
   }
+  pct <- cfg$pilot_cell_type
   if (!is.null(pct) && nzchar(as.character(pct)[[1]]) &&
       length(cell_type_list) == 1L &&
       !identical(as.character(cell_type_list[[1]]), as.character(pct))) {
@@ -279,40 +233,4 @@ validate_pilot_config <- function(cfg, cell_type_list) {
     problems <- c(problems, "pilot elastic_multi_cores.workers must be <= 4")
   }
   list(ok = !length(problems), problems = problems, is_pilot = TRUE)
-}
-
-controller_defaults <- function() {
-  list(
-    elastic_mini = list(
-      workers = 500L, tasks_max = 200L, seconds_idle = 600, seconds_interval = 10,
-      crashes_max = 7L, memory_gigabytes_required = c(20, 40, 80, 160),
-      cpus_per_task = 1L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
-    ),
-    elastic_multi_cores = list(
-      workers = 256L, tasks_max = 25L, seconds_idle = 300, seconds_interval = 10,
-      crashes_max = 7L, memory_gigabytes_required = c(20, 40, 80, 160),
-      # Match model.cores = 8 (2 chains × 4 threads)
-      cpus_per_task = 8L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
-    ),
-    elastic_big_mem = list(
-      workers = 150L, tasks_max = 20L, seconds_idle = 30, seconds_interval = 10,
-      crashes_max = 5L, memory_gigabytes_required = c(80, 160),
-      cpus_per_task = 2L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
-    ),
-    elastic_big_30_cores = list(
-      workers = 150L, tasks_max = 20L, seconds_idle = 30, seconds_interval = 10,
-      crashes_max = 5L, memory_gigabytes_required = c(160, 200, 400),
-      cpus_per_task = 30L, time_minutes = c(240, 240, 240, 240, 1440, 1440)
-    )
-  )
-}
-
-merge_controller <- function(name, override = NULL) {
-  base <- controller_defaults()[[name]]
-  if (is.null(base)) stop("Unknown controller: ", name, call. = FALSE)
-  if (is.null(override)) return(base)
-  for (nm in names(override)) {
-    base[[nm]] <- override[[nm]]
-  }
-  base
 }

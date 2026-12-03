@@ -20,17 +20,9 @@ pilot:
   # MZB1 — plasma marker; present in v2; high expression / low zero fraction
   gene_list:
     - ENSG00000170476
-  gene_limit: 1
   gene_symbols:
     ENSG00000170476: MZB1
 
-model:
-  mcmc_profile: pilot
-  use_dispersion_prior: false
-  offset_convention: legacy_reciprocal_multiplier
-  coefficient_prior_scale: 1.4
-  fitting_cores: 2
-  family: zero_inflated_negbinomial
 
 slurm:
   account: saigencir003
@@ -75,15 +67,6 @@ controllers:
     memory_gigabytes_required: [80]
     cpus_per_task: 2
     time_minutes: [240, 480]
-  elastic_big_30_cores:
-    workers: 0
-    tasks_max: 1
-    seconds_idle: 30
-    seconds_interval: 10
-    crashes_max: 1
-    memory_gigabytes_required: [160]
-    cpus_per_task: 2
-    time_minutes: [60]
 
 r_env:
   activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh

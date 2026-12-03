@@ -6,11 +6,11 @@
 #   Rscript batch_run.R --config config/phoenix.yml --cell-type nk --dry-run
 #   Rscript batch_run.R --config config/phoenix.yml --from-manifest --preflight
 #
-# Activate the Phoenix R environment first:
-#   bash -lc 'use_R_env && Rscript batch_run.R --config config/phoenix.yml --cell-type plasma'
+# Activate the site R environment first, e.g. on Phoenix:
+#   source scripts/env/activate_R46_phoenix.sh
+#   Rscript batch_run.R --config config/phoenix.yml --cell-type plasma
 
 library(targets)
-# Avoid tidyverse metapackage (textshaping/harfbuzz) — load components used here
 suppressPackageStartupMessages({
   library(dplyr)
   library(tidyr)
@@ -32,6 +32,8 @@ resolve_pipeline_root <- function() {
 }
 
 pipeline_root <- resolve_pipeline_root()
+Sys.setenv(POSTERIOR_HCA_PIPELINE_ROOT = pipeline_root)
+
 source(file.path(pipeline_root, "functions", "load_pipeline_config.R"))
 source(file.path(pipeline_root, "functions", "select_cell_types.R"))
 source(file.path(pipeline_root, "functions", "watchdog_tar_make.R"))
@@ -53,16 +55,8 @@ if (!grepl("^/", config_path) && !file.exists(config_path)) {
 }
 
 cfg <- load_pipeline_config(config_path, validate = TRUE)
+# Driver location is authoritative for repository root / helper discovery
 cfg$pipeline_root <- pipeline_root
-# Re-resolve helpers against the actual script location
-cfg$helpers <- list(
-  edit_covariates = file.path(pipeline_root, "functions", "edit_covariates.R"),
-  remove_unwanted_effect = file.path(pipeline_root, "functions", "remove_unwanted_effect.R"),
-  get_adjusted_matrix = file.path(pipeline_root, "functions", "get_adjusted_matrix.R"),
-  fit_to_age_monotonic_changes = file.path(pipeline_root, "functions", "fit_to_age_monotonic_changes.R"),
-  fit_to_sex_differ_at_decades = file.path(pipeline_root, "functions", "fit_to_sex_differ_at_decades.R"),
-  watchdog_tar_make = file.path(pipeline_root, "functions", "watchdog_tar_make.R")
-)
 
 val <- validate_pipeline_config(cfg, strict_paths = !isTRUE(args$dry_run))
 if (length(val$warnings)) {
@@ -78,12 +72,11 @@ cell_type_list <- select_cell_types(
   manifest_path = cfg$manifest_path
 )
 
-# Pilot fail-closed guards (before any fitting branches)
 pilot_check <- validate_pilot_config(cfg, cell_type_list)
 if (isTRUE(pilot_check$is_pilot) && !isTRUE(pilot_check$ok)) {
   stop(paste(pilot_check$problems, collapse = "\n"), call. = FALSE)
 }
-# Refuse falling back to v1 H5AD
+
 if (grepl("_v1\\.h5ad$|pseudobulk_se\\.h5ad$", cfg$input_h5ad) &&
     grepl("V2A|PILOT", cfg$version_prefix)) {
   stop(
@@ -112,9 +105,6 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
   }
 
   if (isTRUE(args$preflight)) {
-    # Write targets graph for the first cell type only (lightweight inspection).
-    # Disable crew controllers here so login/workflow nodes can inspect the
-    # graph without loading crew.cluster / nanonext (often GLIBC-sensitive).
     cur_ct <- cell_type_list[[1]]
     cur_path <- cell_type_output_dir(cfg, cur_ct)
     dir.create(cur_path, recursive = TRUE, showWarnings = FALSE)
@@ -132,19 +122,10 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
       cli_alert_success(
         "Static script generation OK: {.path {file.path(cur_path, script_file)}} ({length(txt)} lines)"
       )
-      # Isolation: ensure H5AD path and helpers are not the legacy zenodo path
-      # unless config intentionally points there.
-      if (any(grepl("NEW_CELL_TYPE_V2|hca2024_2025_pseudobulk|V2A", txt))) {
-        cli_alert_success("Script references V2/V2A / merged HCA input paths")
-      }
-      if (any(grepl("cue_mode|tar_cue\\(mode", txt)) || any(grepl('mode = "never"|mode = \'never\'', txt))) {
-        cli_alert_info("tar_cue mode present in generated script (store isolation relies on V2A output root)")
-      }
     } else {
       cli_alert_danger("Static script generation FAILED: _targets.R missing")
     }
 
-    # Runtime graph validation is separate from static script generation.
     g <- tryCatch(tar_network(targets_only = TRUE), error = function(e) e)
     graph_ok <- !inherits(g, "error")
     if (!graph_ok) {
@@ -179,7 +160,6 @@ if (isTRUE(args$dry_run) || isTRUE(args$preflight)) {
   quit(save = "no", status = 0)
 }
 
-# Guard: never write into known V1 production roots accidentally
 if (grepl("NEW_CELL_TYPE$", cfg$output_root) &&
     !grepl("NEW_CELL_TYPE_V2", cfg$output_root)) {
   stop(
@@ -202,9 +182,6 @@ for (cur_ct in cell_type_list) {
     cli_alert_info(glue("Working on {cur_ct}..."))
     cur_path <- cell_type_output_dir(cfg, cur_ct)
     if (!dir.exists(cur_path)) dir.create(cur_path, recursive = TRUE)
-    if (dir.exists(cur_path)) {
-      cli_alert_success(glue("{cur_ct} directory ready: {cur_path}"))
-    }
 
     setwd(cur_path)
     .pipeline_cfg <<- cfg
@@ -221,7 +198,6 @@ for (cur_ct in cell_type_list) {
       callr_function = NULL
     )
 
-    # Pilot completion requires valid gene outputs, not merely tar_make exit
     if (isTRUE(pilot_check$is_pilot)) {
       est <- tryCatch(
         targets::tar_read(estimates_chunk, store = store_path),
@@ -230,8 +206,6 @@ for (cur_ct in cell_type_list) {
       if (inherits(est, "error") || is.null(est) || !nrow(est)) {
         stop("Pilot completion check failed: estimates_chunk missing/empty", call. = FALSE)
       }
-      # Failed branches use targets error="continue" (absent / errored meta),
-      # not NULL fits inside a successful branch.
       n_ok <- sum(!vapply(est$brms_fit, is.null, logical(1)))
       n_null <- sum(vapply(est$brms_fit, is.null, logical(1)))
       if (n_null > 0L || n_ok < 1L) {
@@ -263,7 +237,6 @@ for (cur_ct in cell_type_list) {
 cli_progress_done()
 if (length(error_list)) {
   cli_alert_warning("Finished with errors in: {paste(names(error_list), collapse = ', ')}")
-  # Non-zero exit so orchestrators / CI can detect cell-type failures
   quit(save = "no", status = 1)
 } else {
   cli_alert_success("All selected cell types finished.")
