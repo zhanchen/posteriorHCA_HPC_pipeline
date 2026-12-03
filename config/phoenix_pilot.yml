@@ -25,9 +25,13 @@ pilot:
 
 
 slurm:
-  account: saigencir003
-  partition: icelake
-  extra_script_lines: []
+  script_lines: |
+    #SBATCH -A saigencir003
+    #SBATCH -p icelake
+    #SBATCH --export=ALL
+    source /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+    export R_MAKEVARS_USER=/dev/null
+    export R_PROFILE_USER=/dev/null
 
 targets:
   use_crew: true
@@ -43,37 +47,20 @@ watchdog:
 controllers:
   elastic_mini:
     workers: 4
-    tasks_max: 20
-    seconds_idle: 300
-    seconds_interval: 10
-    crashes_max: 3
     memory_gigabytes_required: [20, 40]
     cpus_per_task: 1
     time_minutes: [120, 240]
   elastic_multi_cores:
     workers: 4
-    tasks_max: 5
-    seconds_idle: 300
-    seconds_interval: 10
-    crashes_max: 3
     memory_gigabytes_required: [20, 40]
     cpus_per_task: 2
     time_minutes: [240, 480]
   elastic_big_mem:
     workers: 2
-    tasks_max: 5
-    seconds_idle: 120
-    seconds_interval: 10
-    crashes_max: 3
     memory_gigabytes_required: [80]
     cpus_per_task: 2
     time_minutes: [240, 480]
 
-r_env:
-  activate: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
-  cmdstan_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.39.0
-  notes: >
-    Pilot uses dedicated R>=4.6 env. Master on compute/workflow node.
 
 notes:
   - Pilot stores under NEW_CELL_TYPE_V2A_PILOT only.

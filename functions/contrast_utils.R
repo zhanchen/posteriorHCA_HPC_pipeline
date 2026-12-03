@@ -1,4 +1,4 @@
-# Shared helpers for prediction contrasts, sample alignment, and MCMC diagnostics.
+# Shared helpers for prediction contrasts and sample alignment.
 # Chronological age ordering is independent of factor coding in the fitted model.
 
 `%||%` <- function(a, b) if (!is.null(a)) a else b
@@ -137,47 +137,24 @@ summarise_delta_draws <- function(delta, robust = TRUE) {
 
 #' Align modelling sample IDs to rows of fit$data via `pseudobulk_id`.
 #'
-#' No positional fallback. Failure is explicit when identifiers are missing,
-#' duplicated, or mismatched.
+#' Returns the character vector of IDs in `fit$data` row order, or `NULL` when
+#' identity cannot be established (missing column, duplicates, or values absent
+#' from the expected campaign sample set). No positional fallback.
+#'
+#' Runtime assumption (pilot): brmDE preserves `pseudobulk_id` in `fit$data`.
 align_sample_ids <- function(fit, sample_ids) {
-  if (is.null(sample_ids)) {
-    return(list(
-      ok = FALSE, sample_ids = NULL, message = "sample_ids is NULL",
-      matched_by = NA_character_
-    ))
-  }
-  if (!"pseudobulk_id" %in% names(fit$data)) {
-    return(list(
-      ok = FALSE,
-      sample_ids = NULL,
-      matched_by = NA_character_,
-      message = "fit$data$pseudobulk_id missing"
-    ))
+  if (is.null(fit) || is.null(sample_ids) || !"pseudobulk_id" %in% names(fit$data)) {
+    return(NULL)
   }
   fit_ids <- as.character(fit$data$pseudobulk_id)
   sample_ids <- as.character(sample_ids)
-  if (length(unique(fit_ids)) != length(fit_ids)) {
-    return(list(
-      ok = FALSE, sample_ids = NULL, matched_by = "pseudobulk_id",
-      message = "duplicate identifiers in fit$data$pseudobulk_id"
-    ))
+  if (!length(fit_ids) || anyNA(fit_ids) || anyDuplicated(fit_ids)) {
+    return(NULL)
   }
   if (!all(fit_ids %in% sample_ids)) {
-    missing <- setdiff(fit_ids, sample_ids)
-    return(list(
-      ok = FALSE, sample_ids = NULL, matched_by = "pseudobulk_id",
-      message = paste0(
-        length(missing), " fit$data$pseudobulk_id values absent from sample_ids; e.g. ",
-        paste(utils::head(missing, 3), collapse = ", ")
-      )
-    ))
+    return(NULL)
   }
-  list(
-    ok = TRUE,
-    sample_ids = fit_ids,
-    matched_by = "pseudobulk_id",
-    message = "aligned by pseudobulk_id"
-  )
+  fit_ids
 }
 
 #' Tissue leave-one-out prediction contrast (includes reference tissue).
@@ -273,91 +250,4 @@ hypothesis_tissue_fixed_effects <- function(
       note = "Prediction contrast at fixed demographic/assay profile; includes reference tissue."
     )
   })
-}
-
-#' Compact gene-level MCMC diagnostics from original sampler draws.
-#'
-#' Distinguishes unavailable diagnostics (NA + flags) from successful checks.
-#' Retains `Rhat_tissue` for backward compatibility with prior campaign outputs.
-summarise_gene_mcmc_diagnostics <- function(fit) {
-  unavailable <- function(reason) {
-    tibble::tibble(
-      Rhat_tissue = NA_real_,
-      rhat_max = NA_real_,
-      ess_bulk_min = NA_real_,
-      ess_tail_min = NA_real_,
-      n_divergent = NA_integer_,
-      n_transitions = NA_integer_,
-      prop_divergent = NA_real_,
-      n_max_treedepth = NA_integer_,
-      prop_max_treedepth = NA_real_,
-      diagnostics_available = FALSE,
-      diagnostics_note = reason
-    )
-  }
-
-  if (is.null(fit) || !inherits(fit, "brmsfit")) {
-    return(unavailable("fit is NULL or not a brmsfit"))
-  }
-
-  sm <- tryCatch(summary(fit), error = function(e) e)
-  if (inherits(sm, "error") || is.null(sm$fixed)) {
-    return(unavailable("summary(fit)$fixed unavailable"))
-  }
-
-  rn <- rownames(sm$fixed)
-  hit_tissue <- grepl("tissue_groups", rn)
-  rhat_tissue <- if (any(hit_tissue)) {
-    max(sm$fixed[hit_tissue, "Rhat"], na.rm = TRUE)
-  } else {
-    NA_real_
-  }
-
-  draws <- tryCatch(posterior::as_draws_array(fit), error = function(e) NULL)
-  if (is.null(draws)) {
-    out <- unavailable("posterior draws unavailable")
-    out$Rhat_tissue <- rhat_tissue
-    return(out)
-  }
-
-  rhat_all <- tryCatch(posterior::rhat(draws), error = function(e) NULL)
-  ess_b <- tryCatch(posterior::ess_bulk(draws), error = function(e) NULL)
-  ess_t <- tryCatch(posterior::ess_tail(draws), error = function(e) NULL)
-
-  np <- tryCatch(brms::nuts_params(fit), error = function(e) NULL)
-  n_div <- NA_integer_
-  n_trans <- NA_integer_
-  n_max_td <- NA_integer_
-  if (!is.null(np) && nrow(np)) {
-    div <- np[np$Parameter == "divergent__", , drop = FALSE]
-    td <- np[np$Parameter == "treedepth__", , drop = FALSE]
-    n_trans <- nrow(div)
-    n_div <- as.integer(sum(div$Value, na.rm = TRUE))
-    # treedepth__ equals control max_treedepth when the limit is hit
-    max_td <- tryCatch(fit$fit@sim$args$max_treedepth, error = function(e) 10)
-    if (is.null(max_td) || !is.finite(max_td)) max_td <- 10
-    n_max_td <- as.integer(sum(td$Value >= max_td, na.rm = TRUE))
-  }
-
-  tibble::tibble(
-    Rhat_tissue = if (is.finite(rhat_tissue)) rhat_tissue else NA_real_,
-    rhat_max = if (!is.null(rhat_all)) max(as.numeric(rhat_all), na.rm = TRUE) else NA_real_,
-    ess_bulk_min = if (!is.null(ess_b)) min(as.numeric(ess_b), na.rm = TRUE) else NA_real_,
-    ess_tail_min = if (!is.null(ess_t)) min(as.numeric(ess_t), na.rm = TRUE) else NA_real_,
-    n_divergent = n_div,
-    n_transitions = n_trans,
-    prop_divergent = if (!is.na(n_div) && !is.na(n_trans) && n_trans > 0) {
-      n_div / n_trans
-    } else {
-      NA_real_
-    },
-    n_max_treedepth = n_max_td,
-    prop_max_treedepth = if (!is.na(n_max_td) && !is.na(n_trans) && n_trans > 0) {
-      n_max_td / n_trans
-    } else {
-      NA_real_
-    },
-    diagnostics_available = TRUE,
-    diagnostics_note = NA_character_
-  )
 }

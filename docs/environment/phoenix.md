@@ -55,8 +55,8 @@ Rscript --vanilla -e 'install.packages(c("nanonext","mirai","crew","crew.cluster
 ## Master vs workers
 
 - Submit `batch_run.R` master on a **compute node** (`sbatch -p icelake -A saigencir003 ...`), not login `p2-log-*`.
-- Crew Slurm `script_lines` include `source activate_R46_phoenix.sh` (via `slurm_script_lines()`).
-- Pilot YAML sets `slurm.partition: icelake` so workers inherit the same CPU partition as the master.
+- Crew Slurm `script_lines` are the complete site YAML block `slurm.script_lines` (all `#SBATCH` first, then `source activate_R46_phoenix.sh` and exports). Passed directly to `crew_options_slurm(script_lines=)`.
+- Pilot YAML embeds `-p icelake` in `script_lines` so workers inherit the same CPU partition as the master.
 - Verified worker inheritance separately with `.tmp/phase2c_smoke_crew_slurm.R` (worker logs under `.tmp/logs/phase2c_smoke_crew_worker_*.log`).
 - **Activate pitfall (fixed):** do not use `R --version | head` under `set -o pipefail` in `activate_R46_phoenix.sh` — SIGPIPE can abort crew workers intermittently.
 - **Crew host pitfall (fixed):** `nanonext::ip_addr()[1]` may be a link-local USB NIC (`169.254.*`) on some compute nodes; InfiniBand may be named `ibs1` not `ib0`. Controllers use `crew_listen_host()` (prefer `^ib*`, then `10.34.41.*` / `10.34.33.*`). Override with `POSTERIOR_HCA_CREW_HOST` if needed.
@@ -82,12 +82,14 @@ Gene IDs in pilot YAML are **Ensembl** (v2 H5AD has empty `rowData` / no symbols
 
 ## Fitting cores vs Slurm CPUs
 
-| Setting | Pilot |
-|---------|-------|
-| `model.fitting_cores` | 2 |
-| chains | 2 (pilot MCMC profile) |
-| `elastic_multi_cores.cpus_per_task` | 2 |
-| workers | ≤4 |
+| Setting | Production / authorised pilot |
+|---------|-------------------------------|
+| Fitting cores | `parallelly::availableCores()` inside `estimate_gene()` |
+| chains | 2 |
+| `elastic_multi_cores.cpus_per_task` | 8 (YAML resource override) |
+| Controller lifecycle (`tasks_max`, idle, crashes) | Hard-coded in `dynamic_tar_script.R` |
+| Storage format | `rds` (`qs` not installed in R46) |
+| Pilot workers | ≤4 |
 
 ## Package versions (Phase 2C verified)
 

@@ -92,6 +92,10 @@ tar_make_with_crew_watchdog <- function(
 
   store <- normalizePath(store, mustWork = FALSE)
   dots <- list(...)
+  # Ensure tar_make uses the same store the watchdog monitors
+  if (is.null(dots$store)) {
+    dots$store <- store
+  }
   attempt <- 0L
   max_attempts <- as.integer(max_restarts) + 1L
 

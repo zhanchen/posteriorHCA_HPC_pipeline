@@ -58,12 +58,14 @@ cfg <- load_pipeline_config(config_path, validate = TRUE)
 # Driver location is authoritative for repository root / helper discovery
 cfg$pipeline_root <- pipeline_root
 
-val <- validate_pipeline_config(cfg, strict_paths = !isTRUE(args$dry_run))
-if (length(val$warnings)) {
-  for (w in val$warnings) cli_alert_warning(w)
-}
-if (!val$ok) {
-  stop(paste(val$problems, collapse = "\n"), call. = FALSE)
+if (!isTRUE(args$dry_run)) {
+  val <- validate_pipeline_config(cfg, strict_paths = TRUE)
+  if (length(val$warnings)) {
+    for (w in val$warnings) cli_alert_warning(w)
+  }
+  if (!val$ok) {
+    stop(paste(val$problems, collapse = "\n"), call. = FALSE)
+  }
 }
 
 cell_type_list <- select_cell_types(
@@ -214,6 +216,23 @@ for (cur_ct in cell_type_list) {
           call. = FALSE
         )
       }
+      # Distinguish complete campaign from partial: all five downstream targets must load
+      downstream <- c(
+        "hypothesis_age", "hypothesis_tissue", "hypothesis_sex",
+        "adjust_tissue", "adjust_age"
+      )
+      for (nm in downstream) {
+        obj <- tryCatch(
+          targets::tar_read_raw(nm, store = store_path),
+          error = function(e) e
+        )
+        if (inherits(obj, "error")) {
+          stop(
+            glue("Pilot incomplete: cannot read `{nm}`: {obj$message}"),
+            call. = FALSE
+          )
+        }
+      }
       readr::write_csv(
         tibble::tibble(
           .feature = as.character(est$.feature),
@@ -221,7 +240,9 @@ for (cur_ct in cell_type_list) {
         ),
         file.path(cur_path, "pilot_gene_status.csv")
       )
-      cli_alert_success("Pilot output validation OK: {n_ok} gene fits")
+      cli_alert_success(
+        "Pilot output validation OK: {n_ok} gene fits + 5 downstream targets"
+      )
     }
 
     cli_alert_success(glue("{cur_ct} ALL done!"))

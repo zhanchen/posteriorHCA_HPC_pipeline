@@ -33,8 +33,8 @@ source("functions/load_pipeline_config.R")
 source("functions/select_cell_types.R")
 
 cfg <- load_pipeline_config("config/phoenix.yml", validate = FALSE)
-stopifnot(identical(cfg$version_prefix, "V2"))
-stopifnot(grepl("NEW_CELL_TYPE_V2", cfg$output_root))
+stopifnot(identical(cfg$version_prefix, "V2A"))
+stopifnot(grepl("NEW_CELL_TYPE_V2A", cfg$output_root))
 stopifnot(file.exists(cfg$input_h5ad))
 cli_alert_success("phoenix config paths OK")
 
