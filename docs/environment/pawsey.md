@@ -6,7 +6,7 @@ Do **not** invent account IDs, project codes, module names, or filesystem roots.
 
 - Same package pins (`requirements.md`); brmDE `@ 492fc89`.
 - Same activation pattern: dedicated R≥4.6 env + campaign `R_ENVIRON_USER` (do not rely on a login `~/.Renviron`).
-- Same model formulas, pilot CLI, `fitting_cores` ≤ Slurm `cpus_per_task`.
+- Same model formulas and pilot CLI; fitting uses `parallelly::availableCores()` within Slurm `cpus_per_task`.
 - Offline disease CSV under `config/resources/`.
 - Separate pilot vs production campaign directories.
 

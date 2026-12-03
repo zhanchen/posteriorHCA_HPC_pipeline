@@ -1,5 +1,6 @@
 # Thin YAML config loader for the posteriorHCA HPC pipeline.
-# Scientific model settings live in dynamic_tar_script.R, not here.
+# Scientific model settings live in dynamic_tar_script.R.
+# Controller resource values live only in site YAML (single source of truth).
 
 `%||%` <- function(a, b) if (!is.null(a)) a else b
 
@@ -26,13 +27,18 @@ is_placeholder <- function(x) {
   grepl("^<.*>$", x) || identical(x, "TODO") || !nzchar(x)
 }
 
-#' Normalise optional pilot gene_list; empty / null → NULL.
 normalise_gene_list <- function(x) {
   if (is.null(x)) return(NULL)
   x <- as.character(unlist(x, use.names = FALSE))
   x <- x[!is.na(x) & nzchar(x)]
   if (!length(x)) NULL else x
 }
+
+CONTROLLER_NAMES <- c("elastic_mini", "elastic_multi_cores", "elastic_big_mem")
+CONTROLLER_FIELDS <- c(
+  "workers", "tasks_max", "seconds_idle", "seconds_interval", "crashes_max",
+  "memory_gigabytes_required", "cpus_per_task", "time_minutes"
+)
 
 load_pipeline_config <- function(config_path, validate = TRUE) {
   if (!requireNamespace("yaml", quietly = TRUE)) {
@@ -107,16 +113,27 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
     problems <- c(problems, "slurm.account is required when targets.use_crew is true")
   }
 
-  for (nm in c("elastic_mini", "elastic_multi_cores", "elastic_big_mem")) {
-    if (is.null(cfg$controllers[[nm]])) {
-      problems <- c(problems, paste0("controllers.", nm, " is required"))
-    }
-  }
-  if (!is.null(cfg$controllers$elastic_big_30_cores)) {
+  extra_ctrl <- setdiff(names(cfg$controllers), CONTROLLER_NAMES)
+  if (length(extra_ctrl)) {
     warnings <- c(
       warnings,
-      "controllers.elastic_big_30_cores is unused and should be removed from config"
+      paste0("unused controller(s) in config: ", paste(extra_ctrl, collapse = ", "))
     )
+  }
+
+  for (nm in CONTROLLER_NAMES) {
+    ctrl <- cfg$controllers[[nm]]
+    if (is.null(ctrl)) {
+      problems <- c(problems, paste0("controllers.", nm, " is required"))
+      next
+    }
+    missing <- setdiff(CONTROLLER_FIELDS, names(ctrl))
+    if (length(missing)) {
+      problems <- c(
+        problems,
+        paste0("controllers.", nm, " missing fields: ", paste(missing, collapse = ", "))
+      )
+    }
   }
 
   if (!file.exists(cfg$pipeline_root)) {
@@ -131,10 +148,6 @@ cell_type_output_dir <- function(cfg, cell_type) {
 }
 
 #' Prefer a cluster-reachable IP for crew/mirai listen address.
-#' Override with env POSTERIOR_HCA_CREW_HOST when needed.
-#'
-#' Phoenix compute nodes may expose link-local USB NICs first (169.254.*) and
-#' name InfiniBand `ibs1` rather than `ib0`. Never advertise 169.254/16.
 crew_listen_host <- function(site = NULL) {
   env <- Sys.getenv("POSTERIOR_HCA_CREW_HOST", unset = "")
   if (nzchar(env)) {
@@ -156,7 +169,6 @@ crew_listen_host <- function(site = NULL) {
   if (!length(ips2)) {
     return(unname(ips[[1L]]))
   }
-  # Site-specific fabric preference (Phoenix IB / Ethernet ranges)
   if (is.null(site) || identical(site, "phoenix")) {
     for (pat in c("^10\\.34\\.41\\.", "^10\\.34\\.33\\.", "^10\\.34\\.")) {
       hit <- grepl(pat, as.character(ips2))
@@ -168,36 +180,42 @@ crew_listen_host <- function(site = NULL) {
   unname(ips2[[1L]])
 }
 
+#' Build crew Slurm script_lines with all #SBATCH directives before shell commands.
 slurm_script_lines <- function(cfg) {
-  lines <- character()
+  sbatch <- character()
+  shell <- character()
+
   if (!is_placeholder(cfg$slurm_account)) {
-    lines <- c(lines, paste0("#SBATCH -A ", cfg$slurm_account))
+    sbatch <- c(sbatch, paste0("#SBATCH -A ", cfg$slurm_account))
   }
   if (!is.null(cfg$slurm_partition) && !is_placeholder(cfg$slurm_partition)) {
-    lines <- c(lines, paste0("#SBATCH -p ", cfg$slurm_partition))
+    sbatch <- c(sbatch, paste0("#SBATCH -p ", cfg$slurm_partition))
   }
-  lines <- c(lines, "#SBATCH --export=ALL")
+  sbatch <- c(sbatch, "#SBATCH --export=ALL")
+
+  extra <- as.character(cfg$slurm_extra_script_lines %||% character())
+  extra <- extra[nzchar(extra)]
+  is_sbatch <- grepl("^\\s*#SBATCH\\b", extra)
+  sbatch <- c(sbatch, extra[is_sbatch])
+
   act <- cfg$r_env$activate %||% NULL
   if (!is.null(act) && !is_placeholder(act) && nzchar(act)) {
-    lines <- c(
-      lines,
+    shell <- c(
+      shell,
       paste0("source ", act),
       "export R_MAKEVARS_USER=/dev/null",
       "export R_PROFILE_USER=/dev/null"
     )
   }
-  extra <- cfg$slurm_extra_script_lines %||% character()
-  if (length(extra)) {
-    lines <- c(lines, as.character(extra))
-  }
+  shell <- c(shell, extra[!is_sbatch])
+
+  lines <- c(sbatch, shell)
   if (!length(lines)) {
     stop("slurm script lines are empty; set slurm.account and/or r_env.activate", call. = FALSE)
   }
   paste(lines, collapse = "\n")
 }
 
-#' Pilot detection: path/prefix markers or a non-empty gene_list / pilot cell_type.
-#' An empty `pilot:` YAML block must NOT mark a production campaign as pilot.
 is_pilot_campaign <- function(cfg) {
   grepl("PILOT|pilot", cfg$output_root %||% "") ||
     grepl("PILOT|pilot", cfg$version_prefix %||% "") ||

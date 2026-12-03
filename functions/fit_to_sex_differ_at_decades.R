@@ -1,22 +1,11 @@
-#' Tissue-specific sex differences at selected age decades (Phase 2B).
+#' Tissue-specific sex differences at selected age decades.
 #'
 #' ## Estimand
 #'   Δ(t, d) = η(t, d, sex=male, eth=ref, assay=ref)
 #'           - η(t, d, sex=female, eth=ref, assay=ref)
 #' on the population-level linear predictor (`re_formula = NA`, offset 0).
 #'
-#' This is the **full** male−female difference at age `d` in tissue `t`,
-#' combining tissue-specific sex and age-by-sex interaction contributions.
-#' It is intentionally **not** equal to the age-by-sex interaction coefficient
-#' alone (legacy RE coefficient hypotheses could emphasise interactions).
-#'
-#' ## Decade selection
-#' Requested decades are matched to observed labels. Missing requested decades
-#' are reported as unsupported rows; the function does **not** silently expand
-#' to all available decades.
-#'
-#' @param decades Character or integer decade labels (default `5:7`).
-#' @return Tibble including unsupported contrast rows when requested.
+#' One `posterior_linpred()` call covers all tissue × decade × sex profiles.
 fit_to_sex_differ_at_decades <- function(
     fit,
     decades = 5:7,
@@ -32,12 +21,10 @@ fit_to_sex_differ_at_decades <- function(
   tissues <- levels(factor(dat$tissue_groups))
   available_decades <- chronological_age_labels(dat$age_decade)
   requested <- as.character(decades)
-  # Accept "5" or "age_decade5" style requests
   requested_norm <- sub("^age_decade", "", requested, ignore.case = TRUE)
   available_norm <- sub("^age_decade", "", available_decades, ignore.case = TRUE)
 
   matched <- requested_norm[requested_norm %in% available_norm]
-  # Map back to the actual label spelling present in data
   decade_labs <- vapply(matched, function(x) {
     available_decades[match(x, available_norm)]
   }, character(1))
@@ -98,6 +85,27 @@ fit_to_sex_differ_at_decades <- function(
     NA_character_
   }
 
+  grid <- tidyr::expand_grid(
+    tissue = tissues,
+    age_decade = decade_labs,
+    sex = c(male_level, female_level)
+  )
+  nd <- dplyr::bind_rows(lapply(seq_len(nrow(grid)), function(i) {
+    build_contrast_row(
+      template,
+      tissue = grid$tissue[[i]],
+      age_decade = grid$age_decade[[i]],
+      sex = grid$sex[[i]],
+      ethnicity = ethnicity_ref,
+      assay = assay_ref,
+      assay_col = assay_col
+    )
+  }))
+  lp <- brms::posterior_linpred(
+    fit, newdata = nd, re_formula = NA, allow_new_levels = TRUE
+  )
+  stopifnot(ncol(lp) == nrow(grid))
+
   out <- purrr::map_dfr(tissues, function(tissue) {
     purrr::map_dfr(decade_labs, function(decade) {
       cov_m <- tissue_profile_coverage(
@@ -120,22 +128,13 @@ fit_to_sex_differ_at_decades <- function(
         "unsupported_tissue"
       }
 
-      nd_m <- build_contrast_row(
-        template, tissue, age_decade = decade, sex = male_level,
-        ethnicity = ethnicity_ref, assay = assay_ref, assay_col = assay_col
+      im <- which(
+        grid$tissue == tissue & grid$age_decade == decade & grid$sex == male_level
       )
-      nd_f <- build_contrast_row(
-        template, tissue, age_decade = decade, sex = female_level,
-        ethnicity = ethnicity_ref, assay = assay_ref, assay_col = assay_col
+      iff <- which(
+        grid$tissue == tissue & grid$age_decade == decade & grid$sex == female_level
       )
-      lm <- brms::posterior_linpred(
-        fit, newdata = nd_m, re_formula = NA, allow_new_levels = TRUE
-      )
-      lf <- brms::posterior_linpred(
-        fit, newdata = nd_f, re_formula = NA, allow_new_levels = TRUE
-      )
-      stopifnot(length(lm) == length(lf))
-      delta <- as.numeric(lm) - as.numeric(lf)
+      delta <- as.numeric(lp[, im]) - as.numeric(lp[, iff])
       sm <- summarise_delta_draws(delta, robust = robust)
 
       tibble::tibble(
@@ -162,7 +161,6 @@ fit_to_sex_differ_at_decades <- function(
     })
   })
 
-  # Explicit rows for unavailable requested decades (once, not per tissue)
   if (length(missing_req)) {
     unavailable <- tibble::tibble(
       component = "fixed",

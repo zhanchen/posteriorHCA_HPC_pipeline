@@ -22,8 +22,7 @@ TAR_SCRIPTS/
 │   ├── pawsey.yml              # Setonix template (placeholders)
 │   └── cell_type_manifest.csv  # 34 published types retained
 ├── functions/
-│   ├── adjust_expression.R     # tissue/age adjustment + tissue contrasts
-│   ├── adjust_expression.R     # brmDE::adjust_gene wrappers
+│   ├── contrast_utils.R        # contrasts, alignment, MCMC diagnostics
 │   ├── design_diagnostics.R    # design-matrix / coverage helpers
 │   ├── fit_to_age_monotonic_changes.R
 │   ├── fit_to_sex_differ_at_decades.R

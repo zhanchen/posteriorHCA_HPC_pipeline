@@ -57,7 +57,7 @@ controllers:
     seconds_interval: 10
     crashes_max: 3
     memory_gigabytes_required: [20, 40]
-    cpus_per_task: 2   # matches model.fitting_cores
+    cpus_per_task: 2
     time_minutes: [240, 480]
   elastic_big_mem:
     workers: 2

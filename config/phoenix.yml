@@ -31,8 +31,7 @@ watchdog:
   poll_seconds: 600
   max_restarts: 3
 
-# Site resource overrides. tasks_max / idle / crashes may be omitted to use
-# pipeline defaults in dynamic_tar_script.R.
+# Single source of truth for controller resources (no R-side defaults merge).
 controllers:
   elastic_mini:
     workers: 500
@@ -50,7 +49,8 @@ controllers:
     seconds_interval: 10
     crashes_max: 7
     memory_gigabytes_required: [20, 40, 80, 160]
-    # Must match fitting_cores <- 8L in dynamic_tar_script.R
+    # Slurm CPU budget; estimate_gene uses parallelly::availableCores()
+    # (brmDE sets threads_per_chain = floor(cores / chains)).
     cpus_per_task: 8
     time_minutes: [240, 240, 240, 240, 1440, 1440]
   elastic_big_mem:

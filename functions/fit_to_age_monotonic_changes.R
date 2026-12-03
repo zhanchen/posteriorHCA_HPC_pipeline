@@ -1,4 +1,4 @@
-#' Tissue-specific age contrasts under the Phase 2B fixed-effect model.
+#' Tissue-specific age contrasts under the fixed-effect model.
 #'
 #' ## Estimand (prediction contrast; not a coefficient)
 #' For tissue `t` and chronological split after decade set Y vs O:
@@ -6,23 +6,8 @@
 #'        - mean_{d in Y} η(t, d, sex=ref, eth=ref, assay=ref)
 #' on the population-level linear predictor (`re_formula = NA`, common offset 0).
 #'
-#' ## Chronological ordering
-#' Age labels are ordered numerically (`"5" < "10"`), independent of factor
-#' levels (preprocessing often releveis `"5"` first for model coding).
-#'
-#' ## Reference decade and legacy behaviour
-#' Legacy RE hypotheses effectively excluded the reference decade from named
-#' coefficients. This prediction contrast **includes** every observed decade in
-#' the younger or older set — including the model reference level — because the
-#' estimand is a profile average, not a single treatment-contrast coefficient.
-#'
-#' Δ(t) is an average older-vs-younger contrast, **not** proof of a strictly
-#' monotonic age trajectory.
-#'
-#' @param fit A `brmsfit`.
-#' @param include_reference_decade Logical; documented only. Always TRUE for
-#'   prediction contrasts (reference decade participates when observed).
-#' @return Tibble (`schema_version = phase2b_v1`). Empty if <2 chronological ages.
+#' One `posterior_linpred()` call covers all tissue × decade profiles; chronological
+#' splits reuse those draws (mathematically equivalent to per-split calls).
 fit_to_age_monotonic_changes <- function(
     fit,
     sex_ref = NULL,
@@ -31,9 +16,6 @@ fit_to_age_monotonic_changes <- function(
     robust = TRUE,
     include_reference_decade = TRUE
 ) {
-  if (!exists("%||%", mode = "function") || !exists("chronological_age_labels", mode = "function")) {
-    # sourced via contrast_utils.R in the targets script
-  }
   dat <- fit$data
   stopifnot(all(c("tissue_groups", "age_decade") %in% names(dat)))
 
@@ -59,7 +41,6 @@ fit_to_age_monotonic_changes <- function(
     ))
   }
 
-  # Document: reference decade is included in profile averages when observed.
   force(include_reference_decade)
 
   sex_ref <- sex_ref %||% {
@@ -78,6 +59,28 @@ fit_to_age_monotonic_changes <- function(
   }
 
   template <- dat[1, , drop = FALSE]
+  grid <- tidyr::expand_grid(tissue = tissues, age_decade = decades)
+  nd <- dplyr::bind_rows(lapply(seq_len(nrow(grid)), function(i) {
+    build_contrast_row(
+      template,
+      tissue = grid$tissue[[i]],
+      age_decade = grid$age_decade[[i]],
+      sex = sex_ref,
+      ethnicity = ethnicity_ref,
+      assay = assay_ref,
+      assay_col = assay_col
+    )
+  }))
+
+  lp <- brms::posterior_linpred(
+    fit, newdata = nd, re_formula = NA, allow_new_levels = TRUE
+  )
+  stopifnot(ncol(lp) == nrow(grid))
+
+  # Index helpers into columns of lp
+  col_index <- function(tissue, decade) {
+    which(grid$tissue == tissue & grid$age_decade == decade)
+  }
 
   purrr::map_dfr(seq_len(length(decades) - 1L), function(k) {
     younger <- decades[seq_len(k)]
@@ -90,34 +93,19 @@ fit_to_age_monotonic_changes <- function(
         assay = if (!is.na(assay_ref)) assay_ref else NULL,
         assay_col = assay_col
       )
-      # Decade-specific support: any younger/older decade observed in tissue
-      n_y <- sum(as.character(dat$tissue_groups) == tissue &
-                   as.character(dat$age_decade) %in% younger)
-      n_o <- sum(as.character(dat$tissue_groups) == tissue &
-                   as.character(dat$age_decade) %in% older)
+      n_y <- sum(
+        as.character(dat$tissue_groups) == tissue &
+          as.character(dat$age_decade) %in% younger
+      )
+      n_o <- sum(
+        as.character(dat$tissue_groups) == tissue &
+          as.character(dat$age_decade) %in% older
+      )
       support <- if (n_y > 0L && n_o > 0L) "observed_both_sides" else "weak_or_extrapolated"
 
-      nd_y <- dplyr::bind_rows(lapply(younger, function(d) {
-        build_contrast_row(
-          template, tissue, age_decade = d, sex = sex_ref,
-          ethnicity = ethnicity_ref, assay = assay_ref, assay_col = assay_col
-        )
-      }))
-      nd_o <- dplyr::bind_rows(lapply(older, function(d) {
-        build_contrast_row(
-          template, tissue, age_decade = d, sex = sex_ref,
-          ethnicity = ethnicity_ref, assay = assay_ref, assay_col = assay_col
-        )
-      }))
-
-      ly <- brms::posterior_linpred(
-        fit, newdata = nd_y, re_formula = NA, allow_new_levels = TRUE
-      )
-      lo <- brms::posterior_linpred(
-        fit, newdata = nd_o, re_formula = NA, allow_new_levels = TRUE
-      )
-      stopifnot(nrow(ly) == nrow(lo))
-      delta <- rowMeans(lo) - rowMeans(ly)
+      iy <- unlist(lapply(younger, function(d) col_index(tissue, d)), use.names = FALSE)
+      io <- unlist(lapply(older, function(d) col_index(tissue, d)), use.names = FALSE)
+      delta <- rowMeans(lp[, io, drop = FALSE]) - rowMeans(lp[, iy, drop = FALSE])
       sm <- summarise_delta_draws(delta, robust = robust)
 
       tibble::tibble(
