@@ -14,6 +14,15 @@ output:
 
 manifest: config/cell_type_manifest.csv
 
+# Site-local registry paths (shared URL/branch/campaign: config/registry.yml).
+# Control plane uses GitHub from a network-enabled login/workflow node.
+# Compute jobs stay offline and never touch the registry remote.
+registry:
+  clone_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones
+  state_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/coordinator_state
+  output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/phase3b_dummy
+  compute_slurm: scripts/phase3b_dummy_compute.slurm
+
 # Complete Slurm script block passed to crew_options_slurm(script_lines=).
 # All #SBATCH directives must precede shell commands.
 # Note: production does not pin -p icelake; partition behaviour is a runtime validation item.

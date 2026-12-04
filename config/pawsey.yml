@@ -14,6 +14,13 @@ output:
 
 manifest: config/cell_type_manifest.csv
 
+# Shared URL/branch/campaign: config/registry.yml. Fill site-local paths when known.
+registry:
+  clone_root: <PLACEHOLDER_REGISTRY_CLONE_ROOT>
+  state_root: <PLACEHOLDER_COORDINATOR_STATE_ROOT>
+  output_root: <PLACEHOLDER_DUMMY_OUTPUT_ROOT>
+  compute_slurm: scripts/phase3b_dummy_compute.slurm
+
 slurm:
   script_lines: |
     #SBATCH --account=<PLACEHOLDER_SLURM_ACCOUNT>

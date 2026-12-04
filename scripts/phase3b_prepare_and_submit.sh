@@ -1,106 +1,113 @@
 #!/usr/bin/env bash
-# Prepare a Git remote for Phase 3B Phoenix multi-coordinator tests and submit jobs.
+# Phase 3B.1 — reset GitHub test campaign and launch control-plane coordinators
+# on a network-enabled login/workflow node. Compute work is submitted as offline
+# Slurm jobs by each coordinator (no GitHub on compute).
 #
-# Prefers GitHub SSH remote if reachable; otherwise creates a group-FS bare remote
-# with identical FF-push semantics (documented as GitHub-blocked fallback).
-#
-# Usage:
+# Usage (from pipeline root, after activate_R46_phoenix.sh):
 #   bash scripts/phase3b_prepare_and_submit.sh
-#   POSTERIOR_HCA_REGISTRY_URL=git@github.com:zhanchen/posteriorHCA_registry.git \
-#     bash scripts/phase3b_prepare_and_submit.sh
+#
+# Env overrides:
+#   POSTERIOR_HCA_N_COORD=2
+#   POSTERIOR_HCA_DURATION_SEC=20
+#   POSTERIOR_HCA_MAX_TASKS=  (optional per coordinator)
 
 set -euo pipefail
 ROOT=/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
 cd "$ROOT"
 source "$ROOT/scripts/env/activate_R46_phoenix.sh"
 export R_MAKEVARS_USER=/dev/null
-
-GH_URL="${POSTERIOR_HCA_REGISTRY_URL:-git@github.com:zhanchen/posteriorHCA_registry.git}"
-FALLBACK_BARE="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/posteriorHCA_registry.git"
-CLONE_ROOT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones"
-OUT_ROOT="$ROOT/.tmp/phase3b_dummy"
-READY="$ROOT/.tmp/phase3b_ready.barrier"
-N_COORD="${POSTERIOR_HCA_N_COORD:-3}"
-DURATION="${POSTERIOR_HCA_DURATION_SEC:-40}"
-
-mkdir -p "$ROOT/.tmp/logs" "$(dirname "$FALLBACK_BARE")" "$CLONE_ROOT" "$OUT_ROOT"
-rm -f "$READY"
-
-REMOTE_URL=""
-if /usr/bin/git ls-remote "$GH_URL" HEAD >/dev/null 2>&1; then
-  echo "Using GitHub registry: $GH_URL"
-  REMOTE_URL="$GH_URL"
-  # Reset test campaign tasks to pending via a temporary clone
-  TMPCLONE="$CLONE_ROOT/reset_$$"
-  rm -rf "$TMPCLONE"
-  /usr/bin/git clone "$REMOTE_URL" "$TMPCLONE"
-  Rscript --vanilla -e "
-    source('functions/task_registry.R')
-    init_registry_scaffold('$TMPCLONE', campaign='test',
-      pipeline_commit=system2('/usr/bin/git', c('-C','$ROOT','rev-parse','--short','HEAD'), stdout=TRUE))
-  "
-  # Only refresh test campaign files; keep history
-  cd "$TMPCLONE"
-  /usr/bin/git config user.email "posteriorHCA-coordinator@local"
-  /usr/bin/git config user.name "posteriorHCA coordinator"
-  /usr/bin/git add campaigns/test
-  /usr/bin/git commit -m "reset test campaign for phase3b phoenix run $(date -Iseconds)" || true
-  /usr/bin/git push origin HEAD:main
-  cd "$ROOT"
-  rm -rf "$TMPCLONE"
-  echo "github" > "$ROOT/.tmp/phase3b_remote_kind.txt"
-else
-  echo "WARNING: GitHub registry not reachable; using group-FS bare remote"
-  echo "  attempted: $GH_URL"
-  SEED="$CLONE_ROOT/seed_$$"
-  rm -rf "$SEED"
-  mkdir -p "$SEED"
-  Rscript --vanilla -e "
-    source('functions/task_registry.R')
-    init_registry_scaffold('$SEED', campaign='test',
-      pipeline_commit=system2('/usr/bin/git', c('-C','$ROOT','rev-parse','--short','HEAD'), stdout=TRUE))
-  "
-  cd "$SEED"
-  /usr/bin/git init
-  /usr/bin/git config user.email "posteriorHCA-coordinator@local"
-  /usr/bin/git config user.name "posteriorHCA coordinator"
-  /usr/bin/git add -A
-  /usr/bin/git commit -m "phase3b phoenix fallback registry"
-  /usr/bin/git branch -M main
-  rm -rf "$FALLBACK_BARE"
-  /usr/bin/git clone --bare "$SEED" "$FALLBACK_BARE"
-  cd "$ROOT"
-  rm -rf "$SEED"
-  REMOTE_URL="$FALLBACK_BARE"
-  echo "fallback_bare" > "$ROOT/.tmp/phase3b_remote_kind.txt"
+set +u
+# Prefer shared config/registry.yml unless the caller intentionally exports overrides.
+# Clear stale bare-remote leftovers from earlier Phase 3B fallback tests.
+if [[ "${POSTERIOR_HCA_KEEP_REGISTRY_ENV:-0}" != "1" ]]; then
+  unset POSTERIOR_HCA_REGISTRY_URL POSTERIOR_HCA_REGISTRY_DIR || true
 fi
 
-echo "$REMOTE_URL" > "$ROOT/.tmp/phase3b_remote_url.txt"
-echo "Remote: $REMOTE_URL"
+GIT_BIN="${POSTERIOR_HCA_GIT:-}"
+if [[ -z "${GIT_BIN}" ]]; then
+  if command -v git >/dev/null 2>&1; then GIT_BIN=$(command -v git)
+  elif [[ -x "${CONDA_PREFIX:-}/bin/git" ]]; then GIT_BIN="${CONDA_PREFIX}/bin/git"
+  else GIT_BIN=/usr/bin/git
+  fi
+fi
+export POSTERIOR_HCA_GIT="$GIT_BIN"
 
-JOB_IDS=()
+N_COORD="${POSTERIOR_HCA_N_COORD:-2}"
+DURATION="${POSTERIOR_HCA_DURATION_SEC:-20}"
+READY="$ROOT/.tmp/phase3b1_ready.barrier"
+CLONE_ROOT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones"
+STATE_ROOT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/coordinator_state"
+OUT_ROOT="$ROOT/.tmp/phase3b_dummy"
+SITE_CONFIG="$ROOT/config/phoenix.yml"
+
+mkdir -p "$ROOT/.tmp/logs" "$CLONE_ROOT" "$STATE_ROOT" "$OUT_ROOT"
+rm -f "$READY"
+
+# Control-plane GitHub must be reachable here (login/workflow)
+if ! "$GIT_BIN" ls-remote git@github.com:zhanchen/posteriorHCA_registry.git HEAD >/dev/null 2>&1; then
+  echo "ERROR: GitHub registry unreachable from this host — run on a control node" >&2
+  exit 2
+fi
+
+# Reset test campaign to pending dummy_* tasks
+Rscript --vanilla "$ROOT/.tmp/reset_test_campaign.R" 2>/dev/null || true
+cat > "$ROOT/.tmp/reset_test_campaign.R" <<'RS'
+source("functions/task_registry.R")
+source("functions/load_registry_config.R")
+cfg <- load_registry_config(site_config_path = "config/phoenix.yml")
+dir <- file.path(cfg$clone_root, paste0("reset_", Sys.getpid()))
+if (dir.exists(dir)) unlink(dir, recursive = TRUE)
+reg <- open_registry(cfg$url, dir, branch = cfg$branch)
+registry_fetch(reg)
+sha <- tryCatch(
+  system2(Sys.getenv("POSTERIOR_HCA_GIT"), c("-C", getwd(), "rev-parse", "--short", "HEAD"), stdout = TRUE)[1],
+  error = function(e) "unknown"
+)
+init_registry_scaffold(reg$path, campaign = cfg$campaign, pipeline_commit = sha)
+.git(c("add", "campaigns/test"), dir = reg$path)
+.git_commit(reg$path, "reset test campaign for phase3b.1 control-plane run", check = FALSE)
+print(push_ff(reg))
+tasks <- read_tasks(reg$path, cfg$campaign)
+cat("pending=", sum(tasks$status == "pending"), "\n")
+RS
+Rscript --vanilla "$ROOT/.tmp/reset_test_campaign.R"
+
+echo "github" > "$ROOT/.tmp/phase3b_remote_kind.txt"
+echo "git@github.com:zhanchen/posteriorHCA_registry.git" > "$ROOT/.tmp/phase3b_remote_url.txt"
+
+# Launch coordinators in background on this control node (not via sbatch)
+PIDS=()
 for i in $(seq 1 "$N_COORD"); do
-  CLONE="$CLONE_ROOT/phoenix_coord_${i}_$(date +%Y%m%d%H%M%S)"
+  SITE="phoenix_c${i}"
+  CLONE="$CLONE_ROOT/${SITE}_control_$$"
+  LOG="$ROOT/.tmp/logs/phase3b1_control_${SITE}.log"
   rm -rf "$CLONE"
-  export POSTERIOR_HCA_REGISTRY_URL="$REMOTE_URL"
-  export POSTERIOR_HCA_REGISTRY_DIR="$CLONE"
-  export POSTERIOR_HCA_SITE="phoenix_c${i}"
-  export POSTERIOR_HCA_CAMPAIGN=test
-  export POSTERIOR_HCA_READY_FILE="$READY"
-  export POSTERIOR_HCA_DURATION_SEC="$DURATION"
-  export POSTERIOR_HCA_OUTPUT_ROOT="$OUT_ROOT"
-  # sbatch does not forward all exports unless --export=ALL (script has it)
-  JID=$(sbatch --parsable \
-    --export=ALL,POSTERIOR_HCA_REGISTRY_URL,POSTERIOR_HCA_REGISTRY_DIR,POSTERIOR_HCA_SITE,POSTERIOR_HCA_CAMPAIGN,POSTERIOR_HCA_READY_FILE,POSTERIOR_HCA_DURATION_SEC,POSTERIOR_HCA_OUTPUT_ROOT \
-    "$ROOT/scripts/phase3b_coordinator.slurm")
-  echo "Submitted coordinator $i job $JID clone=$CLONE"
-  JOB_IDS+=("$JID")
+  (
+    Rscript --vanilla "$ROOT/distributed_run.R" \
+      --site-config "$SITE_CONFIG" \
+      --site "$SITE" \
+      --registry-dir "$CLONE" \
+      --state-root "$STATE_ROOT" \
+      --output-root "$OUT_ROOT" \
+      --duration-sec "$DURATION" \
+      --poll-seconds 8 \
+      --ready-file "$READY" \
+      ${POSTERIOR_HCA_MAX_TASKS:+--max-tasks "$POSTERIOR_HCA_MAX_TASKS"}
+  ) >"$LOG" 2>&1 &
+  PIDS+=("$!")
+  echo "Started control coordinator $SITE pid=$! log=$LOG clone=$CLONE"
 done
 
-printf '%s\n' "${JOB_IDS[@]}" > "$ROOT/.tmp/phase3b_coord_jobids.txt"
-echo "Waiting for all coordinators to be PENDING/RUNNING..."
-sleep 15
-# Synchronise readiness so claim races are genuine
+printf '%s\n' "${PIDS[@]}" > "$ROOT/.tmp/phase3b1_coord_pids.txt"
+sleep 5
 touch "$READY"
 echo "Ready barrier touched: $READY"
-echo "Monitor: squeue -j $(IFS=,; echo "${JOB_IDS[*]}")"
+echo "Waiting for coordinators: ${PIDS[*]}"
+fail=0
+for pid in "${PIDS[@]}"; do
+  if ! wait "$pid"; then
+    echo "Coordinator pid $pid exited non-zero" >&2
+    fail=1
+  fi
+done
+exit "$fail"

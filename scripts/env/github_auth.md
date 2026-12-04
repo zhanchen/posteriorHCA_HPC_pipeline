@@ -37,19 +37,25 @@ After the registry exists, day-to-day coordinator operations use **git over SSH 
 - `distributed_run.R` clears `POSTERIOR_HCA_REGISTRY_URL` after reading args so child environments are less likely to inherit it.
 - Gene-level crew workers must use site `activate_R46_*.sh` only — no registry remotes, no GitHub tokens.
 
-## Verify on the execution node
+## Control vs compute (Phase 3B.1)
 
-Static login-node checks are insufficient. Re-run on the coordinator compute node:
+| Plane | Host | GitHub | Role |
+|-------|------|--------|------|
+| Control | login / workflow | required | `distributed_run.R` claims + status updates |
+| Compute | Slurm workers | must not use | `phase3b_dummy_compute.slurm` / future `batch_run.R` |
+
+Shared URL/branch/campaign: `config/registry.yml`. Site paths: `config/<site>.yml` → `registry:`.
 
 ```bash
-source scripts/env/activate_R46_phoenix.sh
-Rscript --vanilla scripts/check_environment.R \
-  --config config/phoenix.yml \
-  --registry-url "$POSTERIOR_HCA_REGISTRY_URL" \
+# Control plane
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role control \
   --registry-write-test
+
+# Compute plane (GitHub unreachable is expected PASS)
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role compute
 ```
 
 ### Phoenix compute-node network (validated 2026-12-04)
 
-Icelake compute nodes **cannot** reach GitHub (`github.com:22`, `ssh.github.com:443`, and HTTPS timed out).  
-Login-node SSH GitHub access works. For Phase 3B Slurm coordinators on Phoenix, use a **group-FS bare Git remote** with the same FF-push claim logic, and perform GitHub registry maintenance from the login node (or a node with egress). Pawsey/Gadi agents must re-verify compute egress independently.
+Icelake compute nodes **cannot** reach GitHub (`github.com:22` / `ssh.github.com:443`).  
+This is why coordination stays on the control plane; compute remains offline.

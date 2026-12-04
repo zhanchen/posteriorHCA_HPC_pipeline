@@ -1,8 +1,12 @@
 #!/usr/bin/env Rscript
-# Environment and connectivity preflight (Phase 1 / Phase 3A).
+# Environment and connectivity preflight (Phase 1 / Phase 3A / 3B.1).
 # Safe static checks by default. Scheduler smoke tests require --scheduler-smoke.
 # Registry write verification requires --registry-write-test (real commit+push
-# to an isolated test campaign).
+# to an isolated test campaign) and is a **control-plane** requirement.
+#
+# Roles:
+#   --role control  (default) login/workflow node with GitHub egress
+#   --role compute  offline execution node; GitHub FAIL expected / not required
 #
 # Exit status: 0 = no FAIL (WARNINGs allowed); 1 = one or more FAIL.
 
@@ -24,19 +28,12 @@ arg_value <- function(name, default = NULL) {
 }
 
 config_path <- arg_value("--config")
+role <- tolower(arg_value("--role", "control"))
+if (!role %in% c("control", "compute")) {
+  stop("--role must be control or compute", call. = FALSE)
+}
 scheduler_smoke <- flag("--scheduler-smoke")
 registry_write_test <- flag("--registry-write-test")
-registry_url <- arg_value(
-  "--registry-url",
-  Sys.getenv("POSTERIOR_HCA_REGISTRY_URL", unset = "")
-)
-registry_dir <- arg_value(
-  "--registry-dir",
-  Sys.getenv(
-    "POSTERIOR_HCA_REGISTRY_DIR",
-    unset = file.path(tempdir(), "posteriorHCA_registry_check")
-  )
-)
 pipeline_url <- arg_value(
   "--pipeline-url",
   Sys.getenv(
@@ -57,6 +54,33 @@ pipeline_root <- {
     normalizePath(".", winslash = "/", mustWork = FALSE)
   }
 }
+source(file.path(pipeline_root, "functions", "load_registry_config.R"))
+reg_cfg <- tryCatch(
+  load_registry_config(
+    pipeline_root = pipeline_root,
+    site_config_path = config_path %||% file.path(pipeline_root, "config", "phoenix.yml"),
+    overrides = list(
+      url = arg_value("--registry-url", ""),
+      clone_dir = arg_value("--registry-dir", "")
+    )
+  ),
+  error = function(e) NULL
+)
+registry_url <- arg_value(
+  "--registry-url",
+  if (!is.null(reg_cfg)) reg_cfg$url else Sys.getenv("POSTERIOR_HCA_REGISTRY_URL", unset = "")
+)
+registry_dir <- arg_value(
+  "--registry-dir",
+  Sys.getenv(
+    "POSTERIOR_HCA_REGISTRY_DIR",
+    unset = if (!is.null(reg_cfg)) {
+      file.path(reg_cfg$clone_root, paste0("envcheck_", Sys.getpid()))
+    } else {
+      file.path(tempdir(), "posteriorHCA_registry_check")
+    }
+  )
+)
 if (is.null(expect_file)) {
   cand <- file.path(pipeline_root, "docs/environment/package_versions.csv")
   if (file.exists(cand)) expect_file <- cand
@@ -73,17 +97,34 @@ record <- function(name, status, detail = "") {
   cli_text("{.emph {name}}: {.emph {status}} {detail}")
 }
 
-cli_h1("Environment / connectivity check (Phase 3A)")
+cli_h1("Environment / connectivity check (Phase 3A / 3B.1)")
 cat("host:", Sys.info()[["nodename"]], "\n")
 cat("user:", Sys.getenv("USER"), "\n")
 cat("time:", as.character(Sys.time()), "\n")
 cat("SLURM_JOB_ID:", Sys.getenv("SLURM_JOB_ID", unset = "none"), "\n")
 cat("pipeline_root:", pipeline_root, "\n")
+cat("role:", role, "\n")
+if (!is.null(reg_cfg)) {
+  cat("registry.url:", reg_cfg$url, "\n")
+  cat("registry.campaign:", reg_cfg$campaign, "\n")
+}
 is_login <- grepl("log", Sys.info()[["nodename"]], ignore.case = TRUE)
-if (is_login) {
-  record("execution_node", "WARNING", "Running on login-like host; verify again on compute/coordinator node")
+if (identical(role, "control")) {
+  if (is_login) {
+    record("control_node", "PASS", paste("login/workflow host", Sys.info()[["nodename"]]))
+  } else {
+    record(
+      "control_node",
+      "WARNING",
+      "control role on non-login host — confirm GitHub egress before coordinating"
+    )
+  }
 } else {
-  record("execution_node", "PASS", Sys.info()[["nodename"]])
+  if (is_login) {
+    record("compute_node", "WARNING", "compute role on login host (unusual)")
+  } else {
+    record("compute_node", "PASS", Sys.info()[["nodename"]])
+  }
 }
 
 # --- R + packages ----------------------------------------------------------
@@ -356,7 +397,7 @@ record(
   "static check only; use authorised crew smoke for live connectivity"
 )
 
-# --- Git + GitHub auth -----------------------------------------------------
+# --- Git / GitHub authentication (control vs compute) ----------------------
 cli_h2("Git / GitHub authentication")
 git_cands <- c(
   Sys.getenv("POSTERIOR_HCA_GIT", unset = ""),
@@ -367,13 +408,16 @@ git_cands <- c(
 git <- unique(git_cands[nzchar(git_cands) & file.exists(git_cands)])
 git <- if (length(git)) git[[1L]] else ""
 if (!nzchar(git)) {
-  record("git_install", "FAIL", "git not found (conda-forge git recommended on Phoenix compute)")
+  if (identical(role, "control")) {
+    record("git_install", "FAIL", "git required on control plane")
+  } else {
+    record("git_install", "WARNING", "git optional on compute (offline)")
+  }
 } else {
   gv <- tryCatch(system2(git, "--version", stdout = TRUE), error = function(e) NA_character_)
   record("git_install", "PASS", paste(gv, collapse = " "))
 }
 
-# Non-interactive SSH to GitHub (do not print keys)
 ssh_out <- tryCatch(
   system2(
     "ssh",
@@ -383,78 +427,91 @@ ssh_out <- tryCatch(
   error = function(e) conditionMessage(e)
 )
 ssh_txt <- paste(ssh_out, collapse = " ")
-# GitHub returns exit 1 even on success ("successfully authenticated")
-if (grepl("successfully authenticated", ssh_txt, ignore.case = TRUE)) {
-  record("github_ssh_auth", "PASS", "SSH auth ok (credentials not printed)")
-} else if (grepl("Permission denied|Could not resolve|Connection timed out", ssh_txt)) {
-  record("github_ssh_auth", "FAIL", substr(ssh_txt, 1, 200))
-} else {
-  record("github_ssh_auth", "WARNING", substr(ssh_txt, 1, 200))
-}
+ssh_ok <- grepl("successfully authenticated", ssh_txt, ignore.case = TRUE)
+ssh_blocked <- grepl("Permission denied|Could not resolve|Connection timed out", ssh_txt)
 
-# Pipeline read access
-pipe_ls <- tryCatch(
-  system2(git, c("ls-remote", pipeline_url, "HEAD"), stdout = TRUE, stderr = TRUE),
-  error = function(e) conditionMessage(e)
-)
-pipe_status <- attr(pipe_ls, "status") %||% 0L
-if (identical(as.integer(pipe_status), 0L) && length(pipe_ls) && grepl("^[0-9a-f]{7,}", pipe_ls[[1L]])) {
-  record("pipeline_read", "PASS", substr(pipe_ls[[1L]], 1, 80))
-} else {
-  record("pipeline_read", "FAIL", paste(pipe_ls, collapse = " "))
-}
-
-# Registry read (and optional write test)
-if (!nzchar(registry_url)) {
-  record("registry_url", "WARNING", "POSTERIOR_HCA_REGISTRY_URL / --registry-url not set")
-} else {
-  reg_ls <- tryCatch(
-    system2(git, c("ls-remote", registry_url, "HEAD"), stdout = TRUE, stderr = TRUE),
-    error = function(e) conditionMessage(e)
-  )
-  reg_status <- attr(reg_ls, "status") %||% 0L
-  if (identical(as.integer(reg_status), 0L) && length(reg_ls)) {
-    record("registry_read", "PASS", substr(paste(reg_ls[[1L]], collapse = " "), 1, 80))
+if (identical(role, "compute")) {
+  if (ssh_ok) {
+    record("github_ssh_auth", "WARNING", "compute has GitHub access; must not use it for registry")
+  } else if (ssh_blocked) {
+    record("github_ssh_auth", "PASS", "GitHub unreachable on compute (expected; offline OK)")
   } else {
-    record("registry_read", "FAIL", paste(reg_ls, collapse = " "))
+    record("github_ssh_auth", "PASS", "no GitHub auth on compute (offline OK)")
+  }
+  record("pipeline_read", "WARNING", "skipped on compute role")
+  record("registry_read", "WARNING", "skipped on compute role (control plane only)")
+  record("registry_write", "WARNING", "skipped on compute role")
+} else {
+  if (ssh_ok) {
+    record("github_ssh_auth", "PASS", "SSH auth ok (credentials not printed)")
+  } else if (ssh_blocked) {
+    record("github_ssh_auth", "FAIL", substr(ssh_txt, 1, 200))
+  } else {
+    record("github_ssh_auth", "WARNING", substr(ssh_txt, 1, 200))
   }
 
-  if (registry_write_test) {
-    cli_h2("Registry write test (isolated)")
-    source(file.path(pipeline_root, "functions", "task_registry.R"))
-    dir.create(dirname(registry_dir), recursive = TRUE, showWarnings = FALSE)
-    if (dir.exists(registry_dir)) unlink(registry_dir, recursive = TRUE)
-    ok_write <- tryCatch({
-      reg <- open_registry(registry_url, registry_dir)
-      registry_fetch(reg)
-      # Use campaign "test" only
-      tasks <- read_tasks(reg$path, "test")
-      probe <- sprintf("envcheck_%s", format(Sys.time(), "%Y%m%d%H%M%S"))
-      # Non-destructive: append a message-only commit via a note file under campaigns/test
-      note <- file.path(reg$path, "campaigns", "test", "env_write_probes.txt")
-      cat(probe, "\n", file = note, sep = "", append = TRUE)
-      .git(c("add", "campaigns/test/env_write_probes.txt"), dir = reg$path)
-      .git_commit(reg$path, paste("env write probe", probe))
-      push <- push_ff(reg)
-      if (!isTRUE(push$ok) && !isTRUE(push$uncertain)) {
-        stop("push failed: ", push$detail)
-      }
-      registry_fetch(reg)
-      note2 <- trimws(readLines(
-        file.path(reg$path, "campaigns", "test", "env_write_probes.txt"),
-        warn = FALSE
-      ))
-      if (!probe %in% note2) stop("probe not found after fetch")
-      TRUE
-    }, error = function(e) {
-      record("registry_write", "FAIL", conditionMessage(e))
-      FALSE
-    })
-    if (isTRUE(ok_write)) {
-      record("registry_write", "PASS", "commit+push to campaigns/test/env_write_probes.txt")
+  if (nzchar(git)) {
+    pipe_ls <- tryCatch(
+      system2(git, c("ls-remote", pipeline_url, "HEAD"), stdout = TRUE, stderr = TRUE),
+      error = function(e) conditionMessage(e)
+    )
+    pipe_status <- attr(pipe_ls, "status") %||% 0L
+    if (identical(as.integer(pipe_status), 0L) && length(pipe_ls) &&
+        grepl("^[0-9a-f]{7,}", pipe_ls[[1L]])) {
+      record("pipeline_read", "PASS", substr(pipe_ls[[1L]], 1, 80))
+    } else {
+      record("pipeline_read", "FAIL", paste(pipe_ls, collapse = " "))
     }
-  } else {
-    record("registry_write", "WARNING", "skipped (pass --registry-write-test)")
+  }
+
+  if (!nzchar(registry_url)) {
+    record("registry_url", "FAIL", "registry URL missing (config/registry.yml)")
+  } else if (nzchar(git)) {
+    reg_ls <- tryCatch(
+      system2(git, c("ls-remote", registry_url, "HEAD"), stdout = TRUE, stderr = TRUE),
+      error = function(e) conditionMessage(e)
+    )
+    reg_status <- attr(reg_ls, "status") %||% 0L
+    if (identical(as.integer(reg_status), 0L) && length(reg_ls)) {
+      record("registry_read", "PASS", substr(paste(reg_ls[[1L]], collapse = " "), 1, 80))
+    } else {
+      record("registry_read", "FAIL", paste(reg_ls, collapse = " "))
+    }
+
+    if (registry_write_test) {
+      cli_h2("Registry write test (isolated; control plane)")
+      source(file.path(pipeline_root, "functions", "task_registry.R"))
+      dir.create(dirname(registry_dir), recursive = TRUE, showWarnings = FALSE)
+      if (dir.exists(registry_dir)) unlink(registry_dir, recursive = TRUE)
+      ok_write <- tryCatch({
+        reg <- open_registry(registry_url, registry_dir)
+        registry_fetch(reg)
+        probe <- sprintf("envcheck_%s", format(Sys.time(), "%Y%m%d%H%M%S"))
+        note <- file.path(reg$path, "campaigns", "test", "env_write_probes.txt")
+        cat(probe, "\n", file = note, sep = "", append = TRUE)
+        .git(c("add", "campaigns/test/env_write_probes.txt"), dir = reg$path)
+        .git_commit(reg$path, paste("env write probe", probe))
+        push <- push_ff(reg)
+        if (!isTRUE(push$ok) && !isTRUE(push$uncertain)) {
+          stop("push failed: ", push$detail)
+        }
+        registry_fetch(reg)
+        note2 <- trimws(readLines(
+          file.path(reg$path, "campaigns", "test", "env_write_probes.txt"),
+          warn = FALSE
+        ))
+        if (!probe %in% note2) stop("probe not found after fetch")
+        TRUE
+      }, error = function(e) {
+        record("registry_write", "FAIL", conditionMessage(e))
+        FALSE
+      })
+      if (isTRUE(ok_write)) {
+        record("registry_write", "PASS", "commit+push to campaigns/test/env_write_probes.txt")
+      }
+    } else {
+      record("registry_write", "WARNING", "skipped (pass --registry-write-test)")
+    }
   }
 }
 

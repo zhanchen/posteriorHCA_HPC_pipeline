@@ -54,35 +54,21 @@ Rscript --vanilla scripts/check_environment.R --config config/pawsey.yml \
 
 Write probe must create a real commit on `campaigns/test/env_write_probes.txt` and push FF.
 
-## 5. Dummy coordinator submission
+## 5. Dummy coordinator submission (control plane)
 
-Use a **unique** registry clone per job and site label `pawsey` (or `pawsey_c1`, …):
+**Phase 3B.1:** run `distributed_run.R` on a GitHub-enabled login/workflow node. It claims on GitHub and submits **offline** compute via `scripts/phase3b_dummy_compute.slurm`. Do not run the coordinator on compute-only nodes.
 
-```bash
-CLONE=$MYSCRATCH/posteriorHCA_registry_clone_$SLURM_JOB_ID   # use real scratch/project path
-OUTPUT=$MYSCRATCH/phase3b_dummy_pawsey
-
-# Site Slurm script: 1 CPU, ~2 GB, 30–60 min — fill account/partition only with verified values
-sbatch --export=ALL,POSTERIOR_HCA_REGISTRY_URL,POSTERIOR_HCA_REGISTRY_DIR,POSTERIOR_HCA_SITE,POSTERIOR_HCA_CAMPAIGN,POSTERIOR_HCA_DURATION_SEC,POSTERIOR_HCA_OUTPUT_ROOT \
-  scripts/phase3b_coordinator_pawsey.slurm   # create from phoenix template with verified #SBATCH lines
-```
+Shared settings: `config/registry.yml`. Fill `config/pawsey.yml` → `registry:` paths when known.
 
 ```bash
-export POSTERIOR_HCA_REGISTRY_URL=git@github.com:zhanchen/posteriorHCA_registry.git
-export POSTERIOR_HCA_REGISTRY_DIR="$CLONE"
-export POSTERIOR_HCA_SITE=pawsey
-export POSTERIOR_HCA_CAMPAIGN=test
-export POSTERIOR_HCA_DURATION_SEC=40
-export POSTERIOR_HCA_OUTPUT_ROOT="$OUTPUT"
-
+# On a network-enabled control node:
 Rscript --vanilla distributed_run.R \
-  --registry-url "$POSTERIOR_HCA_REGISTRY_URL" \
-  --registry-dir "$POSTERIOR_HCA_REGISTRY_DIR" \
-  --campaign test --site pawsey --mode dummy \
-  --output-root "$OUTPUT" --duration-sec 40
+  --site-config config/pawsey.yml \
+  --site pawsey_c1 \
+  --duration-sec 40
 ```
 
-No brms fitting; do not read the full HCA dataset.
+Use unique `--site` / `--registry-dir` per coordinator. No brms fitting; do not read the full HCA dataset.
 
 ## 6. Cross-HPC readiness synchronisation (no live chat)
 

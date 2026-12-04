@@ -37,25 +37,28 @@ bash scripts/env/setup_R46_phoenix.sh
 
 Pin inventory: `docs/environment/package_versions.csv`. Requirements: `docs/environment/requirements.md`.
 
-## GitHub authentication
+## GitHub authentication (control plane)
 
-See `scripts/env/github_auth.md`. Coordinators use SSH remotes; never put tokens in YAML/logs.
+Shared registry settings: `config/registry.yml`  
+Site-local clone/state/output paths: `config/phoenix.yml` → `registry:`
+
+See `scripts/env/github_auth.md`. Control-plane coordinators use SSH remotes from a **login/workflow node**; never put tokens in YAML/logs. Compute jobs must not access GitHub.
 
 ```bash
 ssh -o BatchMode=yes -T git@github.com
-bash scripts/env/bootstrap_registry_repo.sh   # once, when gh can create the private repo
+bash scripts/env/bootstrap_registry_repo.sh   # once, if the private repo needs re-bootstrap
 ```
 
 ## Environment verification
 
 ```bash
 source scripts/env/activate_R46_phoenix.sh
-# Static preflight (login OK for most checks; re-run on compute for auth)
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml
+# Control plane (login/workflow — GitHub required)
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role control \
+  --registry-write-test
 
-# On coordinator compute node, with registry URL set:
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml \
-  --registry-url "$POSTERIOR_HCA_REGISTRY_URL" --registry-write-test
+# Compute node (offline — GitHub unreachable is PASS)
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role compute
 
 # Authorised scheduler probes (separate from static preflight):
 Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --scheduler-smoke
@@ -83,9 +86,13 @@ Critical `FAIL` → non-zero exit → do not start distributed execution.
 - Do **not** propagate registry credentials to gene-level crew workers.
 - Crew host resolution: `functions/crew_listen_host.R` (override `POSTERIOR_HCA_CREW_HOST`).
 
-## Phase 3B dummy coordinator
+## Phase 3B.1 control / compute separation
 
 ```bash
+# On login/workflow node with GitHub egress:
 bash scripts/phase3b_prepare_and_submit.sh
-# 1 CPU, 2 GB, ~45 min, icelake; ten dummy cell types; no brms / no H5AD
+# Control plane: distributed_run.R claims on GitHub, sbatch offline dummy jobs
+# Compute: scripts/phase3b_dummy_compute.slurm (1 CPU, 2 GB; no GitHub)
 ```
+
+Local claim/job state: `registry_remotes/coordinator_state/` (survives coordinator restart).

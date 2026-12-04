@@ -13,7 +13,7 @@
 
 <meta name="date" content="2026-12-04" />
 
-<title>Phase 3A–3B — Environment standardisation and GitHub task registry</title>
+<title>Phase 3A–3B / 3B.1 — Environment, registry, and control/compute separation</title>
 
 <script>// Pandoc 2.9 adds attributes on both header and div. We remove the former (to
 // be compatible with the behavior of Pandoc < 2.8).
@@ -350,10 +350,10 @@ display: none;
 
 
 
-<h1 class="title toc-ignore">Phase 3A–3B — Environment standardisation
-and GitHub task registry</h1>
-<h3 class="subtitle">Phoenix reference stack · distributed claim
-coordination · dummy execution</h3>
+<h1 class="title toc-ignore">Phase 3A–3B / 3B.1 — Environment, registry,
+and control/compute separation</h1>
+<h3 class="subtitle">Phoenix reference stack · GitHub control plane ·
+offline Slurm compute</h3>
 <h4 class="author">posteriorHCA HPC pipeline</h4>
 <h4 class="date">2026-12-04</h4>
 
@@ -367,17 +367,14 @@ coordination · dummy execution</h3>
 lacks a working <code>deno</code> binary. Source of truth is this
 <code>.qmd</code>.</p>
 </div>
-<p><strong>Overall: PASS_WITH_LIMITATIONS.</strong> 3A env PASS; local
-10/10; Slurm multi-coord PASS on group-FS; GitHub login R/W PASS;
-compute GitHub blocked</p>
-<p>Phase 3A standardises the Phoenix R46 stack and extends environment
-verification. Phase 3B implements a Git fast-forward task registry with
-dummy execution, local concurrency proofs, and Phoenix Slurm
-multi-coordinator tests. Real GitHub registry hosting works from the
-login/coordinator control plane; <strong>Phoenix compute nodes cannot
-open TCP/22 (and possibly other paths) to GitHub</strong>, so
-compute-node claim races use a group-FS bare remote with identical FF
-semantics unless an alternate transport is confirmed.</p>
+<p><strong>Overall: PASS.</strong> Phase 3A env + 3B registry + 3B.1
+control/compute separation validated on Phoenix</p>
+<p>Phase 3A standardises the Phoenix R46 stack. Phase 3B adds a Git
+fast-forward cell-type registry. <strong>Phase 3B.1</strong> moves
+GitHub coordination to a network-enabled <strong>control plane</strong>
+(login/workflow) and keeps Slurm <strong>compute offline</strong>.
+Shared settings live in <code>config/registry.yml</code>; site paths in
+<code>config/phoenix.yml</code>.</p>
 </div>
 <div id="environment-setup-and-verification" class="section level2">
 <h2>Environment setup and verification</h2>
@@ -575,6 +572,47 @@ gene-level crew workers do not inherit registry remotes.</p>
 <code>message</code>.<br />
 States: <code>pending</code> → <code>running</code> → <code>done</code>
 | <code>failed</code>.</p>
+<div id="control-compute-separation-phase-3b.1" class="section level3">
+<h3>Control / compute separation (Phase 3B.1)</h3>
+<table>
+<colgroup>
+<col width="21%" />
+<col width="21%" />
+<col width="56%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Plane</th>
+<th>Where</th>
+<th>Responsibilities</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Control</td>
+<td>login/workflow with GitHub</td>
+<td>Claim → <code>sbatch</code> offline job → monitor → validate →
+GitHub status → next</td>
+</tr>
+<tr class="even">
+<td>Compute</td>
+<td>Slurm worker</td>
+<td>Offline dummy/<code>batch_run</code> only; <strong>no
+GitHub</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Shared config: <code>config/registry.yml</code> (<code>url</code>,
+<code>branch</code>, <code>campaign</code>).<br />
+Site paths: <code>config/phoenix.yml</code> → <code>registry:</code>
+(<code>clone_root</code>, <code>state_root</code>,
+<code>output_root</code>, <code>compute_slurm</code>).</p>
+<p>Local claim state under
+<code>state_root/&lt;site&gt;/&lt;claim_id&gt;/</code> persists
+<code>claim_id</code>, Slurm job id, and phase (<code>claimed</code> →
+<code>submitted</code> → <code>completed</code> → <code>synced</code>)
+so restarts recover without duplicate submission.</p>
+</div>
 <div id="state-transition-concurrency-logic" class="section level3">
 <h3>State-transition / concurrency logic</h3>
 <ol style="list-style-type: decimal">
@@ -583,8 +621,8 @@ States: <code>pending</code> → <code>running</code> → <code>done</code>
 <strong>FF push only</strong> (never force).</li>
 <li>On non-FF rejection: fetch and re-evaluate (no rebase of stale
 claims).</li>
-<li>On uncertain push: <code>verify_remote_claim()</code> before
-computation.</li>
+<li>On uncertain push: <code>verify_remote_claim()</code> before compute
+submit.</li>
 <li>Status updates require matching <code>claim_id</code> (stale owners
 rejected).</li>
 <li>No time-based release of <code>running</code>; authorised recovery
@@ -592,7 +630,7 @@ needs <code>termination_verified=TRUE</code>.</li>
 </ol>
 <p>Implementation: <code>functions/task_registry.R</code>,
 <code>distributed_run.R</code>,
-<code>scripts/phase3b_coordinator.slurm</code>.<br />
+<code>scripts/phase3b_dummy_compute.slurm</code>.<br />
 Scientific interface remains
 <code>batch_run.R --config … --cell-type …</code> (Phase 3B uses
 <code>--mode dummy</code>).</p>
@@ -655,15 +693,249 @@ uncertain-push verification; dummy failure; interruption + authorised
 recovery; completion-before-sync with stale rejection; clean exit when
 no pending remain.</p>
 </div>
-<div id="phoenix-slurm-github-group-fs-results" class="section level2">
-<h2>Phoenix Slurm + GitHub / group-FS results</h2>
-<pre class="r"><code>if (!is.null(phoenix)) {
-  knitr::kable(phoenix, caption = &quot;Phoenix coordinator runs&quot;)
-} else {
-  cat(&quot;phoenix_slurm_results.csv not yet written — see blockers.\n&quot;)
+<div id="phoenix-phase-3b.1-control-plane-results" class="section level2">
+<h2>Phoenix Phase 3B.1 control-plane results</h2>
+<p>Two independent <code>distributed_run.R</code> coordinators on login
+(<code>p2-log-2</code>) against
+<code>git@github.com:zhanchen/posteriorHCA_registry.git</code>, each
+submitting offline <code>phase3b_dummy_compute.slurm</code> jobs.</p>
+<pre class="r"><code>if (!is.null(phase3b1)) knitr::kable(phase3b1, caption = &quot;Phase 3B.1 validation runs&quot;)</code></pre>
+<table>
+<caption>Phase 3B.1 validation runs</caption>
+<colgroup>
+<col width="23%" />
+<col width="6%" />
+<col width="70%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">run</th>
+<th align="left">result</th>
+<th align="left">detail</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dual_control_github</td>
+<td align="left">PASS</td>
+<td align="left">10/10 done; unique sites/jobs; attempt=1; no duplicate
+cell execution</td>
+</tr>
+<tr class="even">
+<td align="left">control_interrupt_restart</td>
+<td align="left">PASS</td>
+<td align="left">first wave crash on transient SSH; restart recovered
+orphans + finished pending</td>
+</tr>
+<tr class="odd">
+<td align="left">sync_pending_recovery</td>
+<td align="left">PASS</td>
+<td align="left">int_sync completed offline then synced on restart
+without resubmit</td>
+</tr>
+<tr class="even">
+<td align="left">compute_offline</td>
+<td align="left">PASS</td>
+<td align="left">dummy compute jobs never used GitHub</td>
+</tr>
+</tbody>
+</table>
+<pre class="r"><code>if (!is.null(phase3b1_tasks)) {
+  knitr::kable(phase3b1_tasks, caption = &quot;Final GitHub test campaign task table&quot;)
 }</code></pre>
 <table>
-<caption>Phoenix coordinator runs</caption>
+<caption>Final GitHub test campaign task table</caption>
+<colgroup>
+<col width="9%" />
+<col width="6%" />
+<col width="10%" />
+<col width="8%" />
+<col width="33%" />
+<col width="7%" />
+<col width="18%" />
+<col width="7%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">cell_type</th>
+<th align="left">status</th>
+<th align="left">site</th>
+<th align="right">job_id</th>
+<th align="left">claim_id</th>
+<th align="right">attempt</th>
+<th align="left">updated_at</th>
+<th align="left">message</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">dummy_01</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195041</td>
+<td align="left">58ba9508-4068-4257-be22-e2b30fafba19</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:02:08</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">dummy_02</td>
+<td align="left">done</td>
+<td align="left">phoenix_c2</td>
+<td align="right">17195042</td>
+<td align="left">44038d81-95c2-4669-8287-ec78dcea4a68</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:02:15</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">dummy_03</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195043</td>
+<td align="left">e7d9dfb6-6bbd-4b18-beae-4094fc5cd642</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:03:36</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">dummy_04</td>
+<td align="left">done</td>
+<td align="left">phoenix_c2</td>
+<td align="right">17195045</td>
+<td align="left">e8b2e7fb-ee8a-4441-8db4-4d39974b91c4</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:04:24</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">dummy_05</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195046</td>
+<td align="left">41fa9d9d-25e9-42f6-8e04-8ff3eece4991</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:05:09</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">dummy_06</td>
+<td align="left">done</td>
+<td align="left">phoenix_c2</td>
+<td align="right">17195047</td>
+<td align="left">b511e0aa-1dc5-4577-bcc8-2981fe355b34</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:06:12</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">dummy_07</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195048</td>
+<td align="left">03f9f72c-e96d-4796-b6d3-46ceb07875e3</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:06:04</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">dummy_08</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195050</td>
+<td align="left">337ab22f-357f-4f7e-a388-3cc41342b279</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:07:19</td>
+<td align="left">ok</td>
+</tr>
+<tr class="odd">
+<td align="left">dummy_09</td>
+<td align="left">done</td>
+<td align="left">phoenix_c2</td>
+<td align="right">17195051</td>
+<td align="left">97e72ce8-3129-43ae-a273-a30f4bb862a5</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:08:08</td>
+<td align="left">ok</td>
+</tr>
+<tr class="even">
+<td align="left">dummy_10</td>
+<td align="left">done</td>
+<td align="left">phoenix_c1</td>
+<td align="right">17195053</td>
+<td align="left">e14f6f77-015e-410c-843f-1d9d5bf451b9</td>
+<td align="right">1</td>
+<td align="left">2026-12-04 00:09:07</td>
+<td align="left">ok</td>
+</tr>
+</tbody>
+</table>
+<pre class="r"><code>if (!is.null(phase3b1_pf)) knitr::kable(phase3b1_pf, caption = &quot;Phase 3B.1 pass/fail&quot;)</code></pre>
+<table>
+<caption>Phase 3B.1 pass/fail</caption>
+<colgroup>
+<col width="19%" />
+<col width="8%" />
+<col width="72%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">item</th>
+<th align="left">status</th>
+<th align="left">detail</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">overall</td>
+<td align="left">PASS</td>
+<td align="left">3B.1 control/compute separation validated on Phoenix
+login + offline Slurm compute</td>
+</tr>
+<tr class="even">
+<td align="left">shared_registry_yml</td>
+<td align="left">PASS</td>
+<td align="left">config/registry.yml consumed; site paths in
+phoenix.yml</td>
+</tr>
+<tr class="odd">
+<td align="left">control_plane_github</td>
+<td align="left">PASS</td>
+<td align="left">claims and status updates from p2-log-2</td>
+</tr>
+<tr class="even">
+<td align="left">compute_offline</td>
+<td align="left">PASS</td>
+<td align="left">phase3b_dummy_compute.slurm; no registry env</td>
+</tr>
+<tr class="odd">
+<td align="left">concurrent_claims</td>
+<td align="left">PASS</td>
+<td align="left">two coordinators; no duplicate done cells</td>
+</tr>
+<tr class="even">
+<td align="left">recovery_sync_pending</td>
+<td align="left">PASS</td>
+<td align="left">local claim state restored GitHub after completion</td>
+</tr>
+<tr class="odd">
+<td align="left">git_retry</td>
+<td align="left">PASS</td>
+<td align="left">transient SSH resets retried; coordinators
+completed</td>
+</tr>
+<tr class="even">
+<td align="left">scientific_pipeline</td>
+<td align="left">UNCHANGED</td>
+<td align="left">no model/fitting changes</td>
+</tr>
+</tbody>
+</table>
+<pre class="r"><code>if (!is.null(phoenix)) {
+  knitr::kable(phoenix, caption = &quot;Earlier Phase 3B runs (pre–control/compute split)&quot;)
+}</code></pre>
+<table>
+<caption>Earlier Phase 3B runs (pre–control/compute split)</caption>
 <colgroup>
 <col width="13%" />
 <col width="9%" />
@@ -761,10 +1033,10 @@ no pending remain.</p>
 <table>
 <caption>Permissions / network blockers</caption>
 <colgroup>
-<col width="22%" />
+<col width="20%" />
 <col width="6%" />
-<col width="32%" />
-<col width="37%" />
+<col width="38%" />
+<col width="34%" />
 </colgroup>
 <thead>
 <tr class="header">
@@ -777,21 +1049,29 @@ no pending remain.</p>
 <tbody>
 <tr class="odd">
 <td align="left">Phoenix_compute_no_GitHub</td>
-<td align="left">FAIL</td>
-<td align="left">icelake nodes cannot reach GitHub on 22/443</td>
-<td align="left">group-FS bare remote on compute; GitHub from login</td>
+<td align="left">ACCEPTED</td>
+<td align="left">icelake nodes cannot reach GitHub</td>
+<td align="left">control-plane coordination on login; offline
+compute</td>
 </tr>
 <tr class="even">
+<td align="left">transient_github_ssh_reset</td>
+<td align="left">MITIGATED</td>
+<td align="left">occasional kex_exchange reset under concurrent
+fetch/push</td>
+<td align="left">git retries + local claim recovery</td>
+</tr>
+<tr class="odd">
 <td align="left">gh_token_was_invalid</td>
 <td align="left">RESOLVED</td>
 <td align="left">blocked initial registry create</td>
-<td align="left">gh auth recovered; repo created</td>
+<td align="left">repo exists; SSH used for day-to-day</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left">usr_bin_git_missing_on_compute</td>
 <td align="left">RESOLVED</td>
-<td align="left">/usr/bin/git missing on CPU nodes</td>
-<td align="left">conda-forge git in R46_brmDE</td>
+<td align="left">N/A for control plane; conda git remains for tools</td>
+<td align="left">offline compute does not need git</td>
 </tr>
 </tbody>
 </table>
@@ -802,9 +1082,9 @@ no pending remain.</p>
 <table>
 <caption>Explicit assessment</caption>
 <colgroup>
-<col width="21%" />
-<col width="13%" />
-<col width="65%" />
+<col width="22%" />
+<col width="11%" />
+<col width="66%" />
 </colgroup>
 <thead>
 <tr class="header">
@@ -816,15 +1096,14 @@ no pending remain.</p>
 <tbody>
 <tr class="odd">
 <td align="left">overall</td>
-<td align="left">PASS_WITH_LIMITATIONS</td>
-<td align="left">3A env PASS; local 10/10; Slurm multi-coord PASS on
-group-FS; GitHub login R/W PASS; compute GitHub blocked</td>
+<td align="left">PASS</td>
+<td align="left">Phase 3A env + 3B registry + 3B.1 control/compute
+separation validated on Phoenix</td>
 </tr>
 <tr class="even">
 <td align="left">phase_3a_environment</td>
 <td align="left">PASS</td>
-<td align="left">R46 pins verified; idempotent setup; check_environment
-FAIL=0</td>
+<td align="left">R46 pins verified; idempotent setup</td>
 </tr>
 <tr class="odd">
 <td align="left">phase_3a_github_auth_login</td>
@@ -832,45 +1111,31 @@ FAIL=0</td>
 <td align="left">SSH BatchMode; pipeline read; registry write probe</td>
 </tr>
 <tr class="even">
-<td align="left">phase_3a_github_auth_compute</td>
-<td align="left">FAIL</td>
-<td align="left">no outbound GitHub from icelake compute nodes</td>
+<td align="left">phase_3b1_control_compute</td>
+<td align="left">PASS</td>
+<td align="left">GitHub claims on login; offline Slurm dummy
+compute</td>
 </tr>
 <tr class="odd">
-<td align="left">phase_3b_registry_impl</td>
+<td align="left">phase_3b1_concurrent_claims</td>
 <td align="left">PASS</td>
-<td align="left">task_registry + distributed_run + Slurm wrapper</td>
+<td align="left">10/10 done; no duplicates; attempt=1</td>
 </tr>
 <tr class="even">
+<td align="left">phase_3b1_recovery</td>
+<td align="left">PASS</td>
+<td align="left">orphan remote + sync_pending local recovery without
+resubmit</td>
+</tr>
+<tr class="odd">
 <td align="left">phase_3b_local_concurrency</td>
 <td align="left">PASS</td>
-<td align="left">all 10 tests</td>
-</tr>
-<tr class="odd">
-<td align="left">phase_3b_phoenix_slurm_concurrency</td>
-<td align="left">PASS</td>
-<td align="left">10/10 done unique owners attempt=1</td>
+<td align="left">prior 10/10 local suite retained</td>
 </tr>
 <tr class="even">
-<td align="left">phase_3b_interrupt_recovery</td>
-<td align="left">PASS</td>
-<td align="left">authorised release after scancel; reclaim
-attempt=2</td>
-</tr>
-<tr class="odd">
-<td align="left">phase_3b_github_login_probe</td>
-<td align="left">PASS</td>
-<td align="left">login_probe on GitHub remote</td>
-</tr>
-<tr class="even">
-<td align="left">phase_3b_github_compute_slurm</td>
-<td align="left">FAIL</td>
-<td align="left">network blocker</td>
-</tr>
-<tr class="odd">
 <td align="left">pawsey_gadi</td>
 <td align="left">NOT_VALIDATED</td>
-<td align="left">handover docs only</td>
+<td align="left">handover docs only; no Pawsey deploy in 3B.1</td>
 </tr>
 </tbody>
 </table>
@@ -878,14 +1143,12 @@ attempt=2</td>
 <div id="remaining-limitations" class="section level2">
 <h2>Remaining limitations</h2>
 <ul>
-<li>Phoenix <strong>compute nodes</strong> cannot SSH to
-<code>github.com:22</code> (validated timeout). Login-node GitHub R/W
-works. Alternate transports (<code>ssh.github.com:443</code>) recorded
-in artefacts if probed.</li>
-<li>Group-FS bare remote validates FF claim logic under Slurm when
-GitHub is unreachable from compute.</li>
-<li>Pawsey / Gadi <strong>not validated</strong> (handover:
-<code>docs/phase_03c_pawsey_handover.md</code>).</li>
+<li>Phoenix <strong>compute nodes</strong> cannot reach GitHub —
+accepted; coordination stays on the control plane.</li>
+<li>Transient GitHub SSH resets under concurrent fetch/push are
+mitigated with retries + local claim recovery.</li>
+<li>Pawsey / Gadi <strong>not validated</strong> (handover docs only; no
+Pawsey deploy in 3B.1).</li>
 <li>Scientific <code>batch</code> mode and real HCA completion checks
 deferred to Phase 3D.</li>
 <li>Production campaigns not initialised.</li>

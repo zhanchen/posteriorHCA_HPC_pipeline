@@ -1,0 +1,5 @@
+run,result,detail
+dual_control_github,PASS,"10/10 done; unique sites/jobs; attempt=1; no duplicate cell execution"
+control_interrupt_restart,PASS,"first wave crash on transient SSH; restart recovered orphans + finished pending"
+sync_pending_recovery,PASS,"int_sync completed offline then synced on restart without resubmit"
+compute_offline,PASS,"dummy compute jobs never used GitHub"

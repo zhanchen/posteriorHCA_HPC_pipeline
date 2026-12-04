@@ -1,12 +1,9 @@
 item,status,detail
-overall,PASS_WITH_LIMITATIONS,3A env PASS; local 10/10; Slurm multi-coord PASS on group-FS; GitHub login R/W PASS; compute GitHub blocked
-phase_3a_environment,PASS,R46 pins verified; idempotent setup; check_environment FAIL=0
+overall,PASS,"Phase 3A env + 3B registry + 3B.1 control/compute separation validated on Phoenix"
+phase_3a_environment,PASS,R46 pins verified; idempotent setup
 phase_3a_github_auth_login,PASS,SSH BatchMode; pipeline read; registry write probe
-phase_3a_github_auth_compute,FAIL,no outbound GitHub from icelake compute nodes
-phase_3b_registry_impl,PASS,task_registry + distributed_run + Slurm wrapper
-phase_3b_local_concurrency,PASS,all 10 tests
-phase_3b_phoenix_slurm_concurrency,PASS,10/10 done unique owners attempt=1
-phase_3b_interrupt_recovery,PASS,authorised release after scancel; reclaim attempt=2
-phase_3b_github_login_probe,PASS,login_probe on GitHub remote
-phase_3b_github_compute_slurm,FAIL,network blocker
-pawsey_gadi,NOT_VALIDATED,handover docs only
+phase_3b1_control_compute,PASS,GitHub claims on login; offline Slurm dummy compute
+phase_3b1_concurrent_claims,PASS,10/10 done; no duplicates; attempt=1
+phase_3b1_recovery,PASS,orphan remote + sync_pending local recovery without resubmit
+phase_3b_local_concurrency,PASS,prior 10/10 local suite retained
+pawsey_gadi,NOT_VALIDATED,handover docs only; no Pawsey deploy in 3B.1

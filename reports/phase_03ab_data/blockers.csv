@@ -1,4 +1,5 @@
 blocker,severity,impact,workaround
-Phoenix_compute_no_GitHub,FAIL,icelake nodes cannot reach GitHub on 22/443,group-FS bare remote on compute; GitHub from login
-gh_token_was_invalid,RESOLVED,blocked initial registry create,gh auth recovered; repo created
-usr_bin_git_missing_on_compute,RESOLVED,/usr/bin/git missing on CPU nodes,conda-forge git in R46_brmDE
+Phoenix_compute_no_GitHub,ACCEPTED,icelake nodes cannot reach GitHub,control-plane coordination on login; offline compute
+transient_github_ssh_reset,MITIGATED,occasional kex_exchange reset under concurrent fetch/push,git retries + local claim recovery
+gh_token_was_invalid,RESOLVED,blocked initial registry create,repo exists; SSH used for day-to-day
+usr_bin_git_missing_on_compute,RESOLVED,N/A for control plane; conda git remains for tools,offline compute does not need git

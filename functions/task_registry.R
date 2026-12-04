@@ -25,19 +25,33 @@ TASK_COLUMNS <- c(
   hit[[1L]]
 }
 
-.git <- function(args, dir = NULL, check = TRUE, stdout = TRUE, stderr = TRUE) {
+.git <- function(args, dir = NULL, check = TRUE, stdout = TRUE, stderr = TRUE,
+                 retries = 1L, retry_sleep = 3) {
   git <- .git_bin()
   full <- if (is.null(dir)) args else c("-C", dir, args)
-  out <- system2(git, full, stdout = stdout, stderr = stderr)
-  status <- attr(out, "status") %||% 0L
-  if (isTRUE(check) && !identical(as.integer(status), 0L)) {
+  last <- NULL
+  for (attempt in seq_len(max(1L, as.integer(retries)))) {
+    out <- system2(git, full, stdout = stdout, stderr = stderr)
+    status <- as.integer(attr(out, "status") %||% 0L)
+    last <- list(status = status, out = out)
+    if (identical(status, 0L)) return(invisible(last))
+    txt <- paste(out, collapse = "\n")
+    transient <- grepl(
+      "Connection reset|Connection timed out|Could not read from remote|Unavailable|EOF|kex_exchange",
+      txt,
+      ignore.case = TRUE
+    )
+    if (!transient || attempt >= retries) break
+    Sys.sleep(as.numeric(retry_sleep) * attempt)
+  }
+  if (isTRUE(check) && !identical(last$status, 0L)) {
     stop(
       sprintf("git %s failed (status %s): %s",
-              paste(args, collapse = " "), status, paste(out, collapse = "\n")),
+              paste(args, collapse = " "), last$status, paste(last$out, collapse = "\n")),
       call. = FALSE
     )
   }
-  invisible(list(status = as.integer(status %||% 0L), out = out))
+  invisible(last)
 }
 
 .git_commit <- function(dir, message, check = TRUE) {
@@ -173,7 +187,7 @@ open_registry <- function(url, path, branch = "main") {
 
 registry_fetch <- function(reg) {
   stopifnot(inherits(reg, "posterior_registry"))
-  .git(c("fetch", "origin"), dir = reg$path)
+  .git(c("fetch", "origin"), dir = reg$path, retries = 6L, retry_sleep = 4)
   # Prefer remote branch tip; fall back to local branch name
   remote_ref <- paste0("origin/", reg$branch)
   has_remote <- .git(c("rev-parse", "--verify", remote_ref), dir = reg$path, check = FALSE)
@@ -263,11 +277,13 @@ claim_pending_task <- function(reg, campaign, site, job_id = "",
 #' Fast-forward push. Returns list(ok=, conflict=, uncertain=, detail=).
 push_ff <- function(reg) {
   stopifnot(inherits(reg, "posterior_registry"))
-  # Never --force. Prefer explicit upstream.
+  # Never --force. Prefer explicit upstream. Retry transient SSH drops.
   res <- .git(
     c("push", "--porcelain", "origin", paste0("HEAD:", reg$branch)),
     dir = reg$path,
-    check = FALSE
+    check = FALSE,
+    retries = 5L,
+    retry_sleep = 4
   )
   text <- paste(res$out, collapse = "\n")
   if (identical(res$status, 0L)) {
@@ -345,6 +361,43 @@ update_task_status <- function(reg, campaign, cell_type, claim_id, status,
         }
       }
       if (identical(push$conflict, TRUE) || identical(push$ok, FALSE)) next
+    }
+    if (identical(push$conflict, TRUE)) next
+  }
+  list(ok = FALSE, reason = "push_retries_exhausted")
+}
+
+#' Attach compute scheduler job_id to a running claim (same claim_id; still running).
+update_running_job_id <- function(reg, campaign, cell_type, claim_id, job_id,
+                                  message = NULL, max_retries = 40L) {
+  for (i in seq_len(max_retries)) {
+    registry_fetch(reg)
+    tasks <- read_tasks(reg$path, campaign)
+    idx <- which(tasks$cell_type == cell_type)
+    if (!length(idx)) stop("Unknown cell_type: ", cell_type, call. = FALSE)
+    idx <- idx[[1L]]
+    if (!identical(as.character(tasks$claim_id[idx]), as.character(claim_id)) ||
+        !identical(as.character(tasks$status[idx]), "running")) {
+      return(list(ok = FALSE, reason = "stale_or_not_running"))
+    }
+    tasks$job_id[idx] <- as.character(job_id)
+    tasks$updated_at[idx] <- .iso_now()
+    if (!is.null(message)) tasks$message[idx] <- as.character(message)
+    write_tasks(reg$path, campaign, tasks)
+    msg <- sprintf("job_id %s -> %s claim=%s", cell_type, job_id, claim_id)
+    .git(c("add", file.path("campaigns", campaign, "tasks.csv")), dir = reg$path)
+    commit <- .git_commit(reg$path, msg, check = FALSE)
+    if (!identical(commit$status, 0L)) next
+    push <- push_ff(reg)
+    if (identical(push$ok, TRUE) || identical(push$uncertain, TRUE)) {
+      registry_fetch(reg)
+      row <- read_tasks(reg$path, campaign)
+      row <- row[row$cell_type == cell_type, , drop = FALSE]
+      if (nrow(row) &&
+          identical(as.character(row$claim_id[[1L]]), as.character(claim_id)) &&
+          identical(as.character(row$job_id[[1L]]), as.character(job_id))) {
+        return(list(ok = TRUE, job_id = as.character(job_id)))
+      }
     }
     if (identical(push$conflict, TRUE)) next
   }
@@ -550,4 +603,119 @@ init_registry_scaffold <- function(path, campaign = "test",
   )
   write_tasks(path, campaign, tasks)
   invisible(path)
+}
+
+# --- Control-plane local claim state (Phase 3B.1) --------------------------
+
+claim_state_dir <- function(state_root, site, claim_id) {
+  file.path(state_root, site, claim_id)
+}
+
+claim_state_path <- function(state_root, site, claim_id) {
+  file.path(claim_state_dir(state_root, site, claim_id), "claim.rds")
+}
+
+save_claim_state <- function(state_root, claim) {
+  stopifnot(!is.null(claim$claim_id), !is.null(claim$site))
+  path <- claim_state_path(state_root, claim$site, claim$claim_id)
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  saveRDS(claim, path)
+  # Human-readable mirror for operators (no secrets)
+  meta <- file.path(dirname(path), "claim.txt")
+  writeLines(
+    sprintf(
+      "%s=%s",
+      names(claim),
+      vapply(claim, function(v) paste(v, collapse = ","), character(1))
+    ),
+    meta
+  )
+  invisible(path)
+}
+
+load_claim_state <- function(state_root, site, claim_id) {
+  path <- claim_state_path(state_root, site, claim_id)
+  if (!file.exists(path)) return(NULL)
+  readRDS(path)
+}
+
+list_claim_states <- function(state_root, site) {
+  root <- file.path(state_root, site)
+  if (!dir.exists(root)) return(list())
+  dirs <- list.dirs(root, full.names = TRUE, recursive = FALSE)
+  out <- lapply(dirs, function(d) {
+    p <- file.path(d, "claim.rds")
+    if (!file.exists(p)) return(NULL)
+    readRDS(p)
+  })
+  Filter(Negate(is.null), out)
+}
+
+#' Scheduler status for a Slurm job id: running | completed | failed | unknown | missing
+slurm_job_status <- function(job_id) {
+  job_id <- as.character(job_id %||% "")
+  if (!nzchar(job_id)) return("missing")
+  sq <- tryCatch(
+    system2("squeue", c("-h", "-j", job_id, "-o", "%T"), stdout = TRUE, stderr = FALSE),
+    error = function(e) character()
+  )
+  if (length(sq) && nzchar(sq[[1L]])) {
+    st <- toupper(sq[[1L]])
+    if (st %in% c("RUNNING", "PENDING", "CONFIGURING", "COMPLETING")) return("running")
+    return("running")
+  }
+  sa <- tryCatch(
+    system2(
+      "sacct",
+      c("-n", "-P", "-j", job_id, "--format=JobID,State,ExitCode"),
+      stdout = TRUE, stderr = FALSE
+    ),
+    error = function(e) character()
+  )
+  if (!length(sa)) return("unknown")
+  # Prefer batch step line if present
+  line <- sa[grepl(paste0("^", job_id, "(\\.batch)?\\|"), sa)][1]
+  if (is.na(line)) line <- sa[[1L]]
+  parts <- strsplit(line, "|", fixed = TRUE)[[1L]]
+  st <- toupper(parts[min(2L, length(parts))])
+  if (st %in% c("COMPLETED")) return("completed")
+  if (st %in% c("FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY")) {
+    return("failed")
+  }
+  if (st %in% c("RUNNING", "PENDING")) return("running")
+  "unknown"
+}
+
+find_slurm_job_by_name <- function(job_name) {
+  sq <- tryCatch(
+    system2("squeue", c("-h", "-u", Sys.getenv("USER"), "-n", job_name, "-o", "%i"),
+            stdout = TRUE, stderr = FALSE),
+    error = function(e) character()
+  )
+  if (length(sq) && nzchar(sq[[1L]])) return(trimws(sq[[1L]]))
+  sa <- tryCatch(
+    system2(
+      "sacct",
+      c("-n", "-P", "-u", Sys.getenv("USER"), "--name", job_name,
+        "--format=JobID,State", "-S", "now-2days"),
+      stdout = TRUE, stderr = FALSE
+    ),
+    error = function(e) character()
+  )
+  if (!length(sa)) return(NA_character_)
+  # First bare job id (no .batch)
+  for (line in sa) {
+    parts <- strsplit(line, "|", fixed = TRUE)[[1L]]
+    if (length(parts) >= 1L && !grepl("\\.", parts[[1L]])) {
+      return(parts[[1L]])
+    }
+  }
+  NA_character_
+}
+
+compute_job_name <- function(claim_id) {
+  # Slurm job names are limited; keep prefix + short claim token
+  short <- gsub("[^A-Za-z0-9]", "", as.character(claim_id))
+  short <- substr(short, 1L, 20L)
+  paste0("p3bdt_", short)
 }

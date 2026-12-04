@@ -1,0 +1,9 @@
+item,status,detail
+overall,PASS,"3B.1 control/compute separation validated on Phoenix login + offline Slurm compute"
+shared_registry_yml,PASS,config/registry.yml consumed; site paths in phoenix.yml
+control_plane_github,PASS,claims and status updates from p2-log-2
+compute_offline,PASS,phase3b_dummy_compute.slurm; no registry env
+concurrent_claims,PASS,two coordinators; no duplicate done cells
+recovery_sync_pending,PASS,local claim state restored GitHub after completion
+git_retry,PASS,transient SSH resets retried; coordinators completed
+scientific_pipeline,UNCHANGED,no model/fitting changes
