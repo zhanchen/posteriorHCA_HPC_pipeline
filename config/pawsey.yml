@@ -32,8 +32,8 @@ manifest: config/cell_type_manifest.csv
 registry:
   clone_root: <PLACEHOLDER_REGISTRY_CLONE_ROOT>
   state_root: <PLACEHOLDER_COORDINATOR_STATE_ROOT>
-  output_root: <PLACEHOLDER_DUMMY_OUTPUT_ROOT>
-  compute_slurm: scripts/phase3b_dummy_compute.slurm
+  output_root: <PLACEHOLDER_COORDINATOR_OUTPUT_ROOT>
+  compute_slurm: scripts/scientific_compute.slurm
 
 verification:
   result_path: <PLACEHOLDER_VERIFICATION_JSON>

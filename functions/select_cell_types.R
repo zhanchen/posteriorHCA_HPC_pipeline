@@ -1,4 +1,4 @@
-# Resolve which cell types to run from CLI args + optional manifest.
+# Resolve cell-type labels from CLI (optional manifest for storage-name aliases).
 
 load_cell_type_manifest <- function(path) {
   if (!file.exists(path)) {
@@ -7,16 +7,13 @@ load_cell_type_manifest <- function(path) {
   utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
 }
 
-#' Select cell types for a run.
-#'
-#' @param cell_types character vector from --cell-type (may be empty)
-#' @param from_manifest if TRUE, take rows with include_in_v2 == TRUE
-#' @param manifest_path path to cell_type_manifest.csv
-#' @param allow_storage_names if TRUE, accept make.names() forms as input
+#' Map CLI cell-type strings to canonical labels (manifest aliases when present).
 select_cell_types <- function(cell_types = character(),
-                              from_manifest = FALSE,
                               manifest_path = NULL,
                               allow_storage_names = TRUE) {
+  if (!length(cell_types)) {
+    stop("No cell types selected. Pass --cell-type.", call. = FALSE)
+  }
   manifest <- NULL
   if (!is.null(manifest_path) && file.exists(manifest_path)) {
     manifest <- load_cell_type_manifest(manifest_path)
@@ -27,102 +24,48 @@ select_cell_types <- function(cell_types = character(),
     if (!nzchar(x)) return(NA_character_)
     if (is.null(manifest)) return(x)
 
-    # Exact raw label
     hit <- manifest$cell_type[manifest$cell_type == x]
     if (length(hit) == 1L) return(hit)
 
-    # Storage / make.names form
     if (isTRUE(allow_storage_names) && "storage_cell_type" %in% names(manifest)) {
-      hit2 <- manifest$cell_type[manifest$storage_cell_type == x |
-        manifest$storage_cell_type == make.names(x)]
-      if (length(hit2) == 1L) return(hit2[[1]])
+      hit2 <- manifest$cell_type[
+        manifest$storage_cell_type == x | manifest$storage_cell_type == make.names(x)
+      ]
       if (length(unique(hit2)) == 1L) return(unique(hit2)[[1]])
-      if (length(hit2) > 1L) {
-        stop(
-          "Ambiguous storage name '", x, "' maps to: ",
-          paste(unique(hit2), collapse = ", "),
-          call. = FALSE
-        )
+      if (length(unique(hit2)) > 1L) {
+        stop("Ambiguous storage name '", x, "': ", paste(unique(hit2), collapse = ", "),
+             call. = FALSE)
       }
     }
-
-    # make.names of raw labels
     if (isTRUE(allow_storage_names)) {
       hit3 <- manifest$cell_type[make.names(manifest$cell_type) == make.names(x)]
       if (length(unique(hit3)) == 1L) return(unique(hit3)[[1]])
-      if (length(unique(hit3)) > 1L) {
-        stop(
-          "Ambiguous make.names('", x, "') maps to: ",
-          paste(unique(hit3), collapse = ", "),
-          call. = FALSE
-        )
-      }
     }
-
-    # Not in manifest: keep raw string (may still exist in data)
     x
-  }
-
-  if (isTRUE(from_manifest)) {
-    if (is.null(manifest)) {
-      stop("from_manifest=TRUE requires a readable manifest_path", call. = FALSE)
-    }
-    if (!"include_in_v2" %in% names(manifest)) {
-      stop("Manifest lacks include_in_v2 column", call. = FALSE)
-    }
-    flag <- manifest$include_in_v2
-    if (is.character(flag)) {
-      flag <- tolower(flag) %in% c("true", "t", "1", "yes", "y")
-    }
-    selected <- manifest$cell_type[isTRUE(flag) | flag == TRUE]
-    return(unique(as.character(selected)))
-  }
-
-  if (!length(cell_types)) {
-    stop(
-      "No cell types selected. Pass --cell-type, or --from-manifest.",
-      call. = FALSE
-    )
   }
 
   unique(vapply(cell_types, resolve_one, character(1)))
 }
 
 parse_batch_args <- function(args = commandArgs(trailingOnly = TRUE)) {
-  out <- list(
-    config = NULL,
-    cell_types = character(),
-    from_manifest = FALSE,
-    dry_run = FALSE,
-    preflight = FALSE,
-    help = FALSE
-  )
-
+  out <- list(config = NULL, cell_types = character(), help = FALSE)
   i <- 1L
   while (i <= length(args)) {
     a <- args[[i]]
     if (a %in% c("-h", "--help")) {
       out$help <- TRUE
     } else if (a %in% c("--config", "-c")) {
-      i <- i + 1L
-      out$config <- args[[i]]
-    } else if (a %in% c("--cell-type", "--cell_type", "-t")) {
-      i <- i + 1L
-      # allow comma-separated or repeated flags
-      vals <- strsplit(args[[i]], ",", fixed = TRUE)[[1]]
-      out$cell_types <- c(out$cell_types, vals)
-    } else if (a %in% c("--from-manifest", "--manifest-include")) {
-      out$from_manifest <- TRUE
-    } else if (a %in% c("--dry-run", "--dry_run")) {
-      out$dry_run <- TRUE
-    } else if (a %in% c("--preflight")) {
-      out$preflight <- TRUE
-      out$dry_run <- TRUE
+      i <- i + 1L; out$config <- args[[i]]
     } else if (startsWith(a, "--config=")) {
       out$config <- sub("^--config=", "", a)
+    } else if (a %in% c("--cell-type", "--cell_type", "-t")) {
+      i <- i + 1L
+      out$cell_types <- c(out$cell_types, strsplit(args[[i]], ",", fixed = TRUE)[[1]])
     } else if (startsWith(a, "--cell-type=")) {
-      vals <- strsplit(sub("^--cell-type=", "", a), ",", fixed = TRUE)[[1]]
-      out$cell_types <- c(out$cell_types, vals)
+      out$cell_types <- c(
+        out$cell_types,
+        strsplit(sub("^--cell-type=", "", a), ",", fixed = TRUE)[[1]]
+      )
     } else {
       stop("Unknown argument: ", a, call. = FALSE)
     }
@@ -135,16 +78,11 @@ print_batch_help <- function() {
   cat(
     "Usage:\n",
     "  Rscript batch_run.R --config config/phoenix.yml --cell-type plasma\n",
-    "  Rscript batch_run.R --config config/phoenix.yml --cell-type nk --dry-run\n",
-    "  Rscript batch_run.R --config config/phoenix.yml --from-manifest --preflight\n",
     "\n",
     "Options:\n",
-    "  --config, -c          YAML config (Phoenix or Pawsey template)\n",
-    "  --cell-type, -t       One cell type, or comma-separated list\n",
-    "  --from-manifest       Run rows with include_in_v2=TRUE\n",
-    "  --dry-run             Resolve config/paths/cell types; do not sample\n",
-    "  --preflight           Dry-run + write/inspect targets graph only\n",
-    "  --help, -h            Show this help\n",
+    "  --config, -c     Site YAML\n",
+    "  --cell-type, -t  Cell type (comma-separated list allowed)\n",
+    "  --help, -h       Show help\n",
     sep = ""
   )
 }

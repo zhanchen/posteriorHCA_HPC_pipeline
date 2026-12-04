@@ -1,112 +1,60 @@
 # Portable HPC deployment (posteriorHCA)
 
-This document is the **common** deployment guide. Phoenix is the validated
-reference implementation. Other HPCs follow the same steps with site-specific
-paths discovered locally — never invent module names, accounts or mounts.
+Phoenix is the validated reference site. Other HPCs follow the same steps with
+site-specific paths discovered locally — never invent module names, accounts, or mounts.
 
-## What you need
+## Artefacts
 
 | Artefact | Location |
 |----------|----------|
 | Pipeline repository | this repo (`posteriorHCA_HPC_pipeline`) |
 | Private task registry | `git@github.com:zhanchen/posteriorHCA_registry.git` (`config/registry.yml`) |
 | Software pins | `docs/environment/package_versions.csv`, `docs/environment/requirements.md` |
-| Canonical input identity | `config/input_dataset.yml` (MD5 + provenance) |
+| Canonical input identity | `config/input_dataset.yml` |
 | Site template | `config/phoenix.yml` (reference) / `config/pawsey.yml` (placeholders) |
 
-You do **not** need to understand Stan models or the targets graph to deploy.
-
-## Architecture (Phase 3B.2)
+## Architecture
 
 ```text
 Login / workflow node (GitHub)          Slurm compute (offline)
 ──────────────────────────────          ───────────────────────
 check_environment.R --full              activate site env
-distributed_run.R                       phase3b_dummy_compute / batch_run
+distributed_run.R                       scientific_compute.slurm → batch_run.R
   claim → sbatch → monitor → sync       no GitHub access
 ```
 
-- **Control plane** claims cell types and updates GitHub.
-- **Compute jobs** run offline against the local targets store.
-- Gene-level progress stays in the local `_targets` store (no gene-level registry).
+Control plane claims cell types and updates GitHub. Compute jobs run offline
+against the local targets store. Gene-level progress stays in `_targets`
+(no gene-level registry).
 
-## Steps (any HPC)
+## Deployment steps
 
-1. **Discover the site**
-   - Scheduler (`sbatch` / PBS / …), account, partitions/queues.
-   - Shared filesystem mounts for pipeline, input, output, TMPDIR.
-   - How software is provisioned (Conda, modules, containers).
-
-2. **Provision a compatible environment**
-   - Satisfy `docs/environment/requirements.md` (R ≥ 4.6, brmDE 0.1.3 @ `492fc89…`, CmdStan 2.40.0, …).
-   - On Phoenix: `bash scripts/env/setup_R46_phoenix.sh` then
-     `source scripts/env/activate_R46_phoenix.sh`.
-   - Do **not** use legacy Phoenix `use_R_env` (R 4.5.3) for this pipeline.
-
-3. **Create site YAML + activation**
-   - Copy `config/phoenix.yml` or `config/pawsey.yml`.
-   - Fill `site`, `scheduler`, `environment.*`, `input.h5ad`, `output.root`,
-     `tmpdir`, `registry.*`, `slurm.script_lines`, `verification.*`.
-   - Point `input.dataset_manifest` at `config/input_dataset.yml`.
-   - Activation must make ordinary `Rscript` and `Rscript --vanilla` equivalent
-     for library paths (Phoenix uses `R_ENVIRON_USER` → campaign Renviron).
-
-4. **Obtain and verify the canonical input**
-   - Copy the **same** H5AD identified in `config/input_dataset.yml`.
-   - On a **compute / data-transfer node**, compute MD5 and confirm it matches
-     the expected value in the manifest (mismatch is a critical failure).
-   - Cache evidence is reused only when path, size and mtime are unchanged.
-
-5. **Configure GitHub authentication (control plane only)**
-   - Non-interactive SSH (`BatchMode`) to `git@github.com`.
-   - Read access to the pipeline remote; read/write to the registry remote.
-   - See `scripts/env/github_auth.md`. Never put secrets in YAML or Slurm logs.
-   - Compute nodes must **not** require GitHub.
-
-6. **Run unified verification**
+1. **Discover the site** — scheduler, account, partitions, shared mounts, software provisioning.
+2. **Provision the environment** — satisfy `docs/environment/requirements.md`. On Phoenix: `bash scripts/env/setup_R46_phoenix.sh` then `source scripts/env/activate_R46_phoenix.sh`.
+3. **Create site YAML + activation** — copy `config/phoenix.yml` or `config/pawsey.yml`; fill paths, `registry.*`, `slurm.script_lines`, `verification.*`. Activation must make ordinary `Rscript` and `Rscript --vanilla` equivalent for library paths.
+4. **Obtain the canonical input** — same H5AD as `config/input_dataset.yml`; verify MD5 on a compute/data-transfer node.
+5. **Configure GitHub auth (control plane only)** — non-interactive SSH to `git@github.com` with registry write access. See `scripts/env/github_auth.md`. Compute nodes must not require GitHub.
+6. **Verify**
    ```bash
    source <site-activation>
-   # Lightweight
-   Rscript --vanilla scripts/check_environment.R --config config/<site>.yml
-
-   # Full deployment gate (control plane)
-   Rscript --vanilla scripts/check_environment.R --config config/<site>.yml --full
+   Rscript scripts/check_environment.R --config config/<site>.yml
+   Rscript scripts/check_environment.R --config config/<site>.yml --full
    ```
-   - Writes `.tmp/phase3a_env_check.csv` and the site `verification.result_path` JSON.
-   - Non-zero exit if any mandatory check FAILs or remains NOT_TESTED in `--full`.
-   - `--skip-md5` cannot produce a valid full PASS.
-   - Compute smokes (MD5, H5AD metadata, CmdStan, crew) run via Slurm; no GitHub from compute.
-
-7. **Resolve failures**
-   - Wrong Conda/module → re-activate; confirm `environment.name` (UNKNOWN fails in `--full`).
-   - Library bleed from legacy envs → FAIL; fix activation / Renviron isolation.
-   - Missing package or wrong brmDE SHA → FAIL; reinstall from pins.
-   - MD5 mismatch → stop; re-obtain canonical input (do not rewrite expected MD5).
-   - GitHub FAIL on control → fix SSH/`known_hosts`/keys.
-   - Scheduler FAIL → fix PATH/account/partition in site YAML.
-   - `master_worker_env` NOT_TESTED/FAIL → inspect `.tmp/logs/phase3b2_smoke_*.out`.
-
-8. **Prepare distributed execution**
+7. **Run**
    ```bash
-   # Prefer a unique test campaign rather than resetting the shared "test" campaign
-   export POSTERIOR_HCA_CAMPAIGN=test_$(date +%Y%m%d%H%M%S)
-
-   # If you must reset a shared campaign: verify no coordinators/jobs remain, then:
-   export POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET=1
-   bash scripts/phase3b_prepare_and_submit.sh
+   Rscript distributed_run.R --config config/<site>.yml
+   # or
+   Rscript batch_run.R --config config/<site>.yml --cell-type plasma
    ```
-   `distributed_run.R` refuses to start without a matching PASS verification
-   artefact. Bypass requires **both** `--skip-verification` and
-   `POSTERIOR_HCA_ALLOW_SKIP_VERIFICATION=1` (isolated dummy tests only).
-   Historical `reports/*.html` are not gate artefacts.
 
-## Phoenix reference commands
+Campaign seeding and registry reset are maintainer operations. Concurrent
+coordinators on one host need distinct `POSTERIOR_HCA_SITE` labels.
+`distributed_run.R` requires a matching PASS verification artefact from `--full`.
 
-```bash
-cd /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
-source scripts/env/activate_R46_phoenix.sh
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --full
-```
+## Limitations
+
+- Phoenix is validated; Pawsey/Gadi templates are unvalidated; PBS is unsupported.
+- End-to-end scientific registry → Slurm → `batch_run` has not been production-validated after the production-interface simplification; supervise first campaigns.
 
 ## Agent prompt
 

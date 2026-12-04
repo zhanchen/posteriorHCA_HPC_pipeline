@@ -54,7 +54,9 @@ load_registry_config <- function(pipeline_root = NULL,
   default_state_root <- file.path(
     dirname(pipeline_root), "registry_remotes", "coordinator_state"
   )
-  default_output_root <- file.path(pipeline_root, ".tmp", "phase3b_dummy")
+  default_output_root <- file.path(
+    dirname(pipeline_root), "NEW_CELL_TYPE_V2A"
+  )
 
   cfg <- list(
     pipeline_root = pipeline_root,
@@ -69,7 +71,7 @@ load_registry_config <- function(pipeline_root = NULL,
     state_root = site_reg$state_root %||% default_state_root,
     output_root = site_reg$output_root %||% default_output_root,
     compute_slurm = site_reg$compute_slurm %||%
-      file.path(pipeline_root, "scripts", "phase3b_dummy_compute.slurm")
+      file.path(pipeline_root, "scripts", "scientific_compute.slurm")
   )
 
   if (nzchar(env_url)) cfg$url <- env_url

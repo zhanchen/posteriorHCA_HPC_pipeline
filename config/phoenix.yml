@@ -37,8 +37,9 @@ manifest: config/cell_type_manifest.csv
 registry:
   clone_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones
   state_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/coordinator_state
-  output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/phase3b_dummy
-  compute_slurm: scripts/phase3b_dummy_compute.slurm
+  # Coordinator logs / local claim mirrors (scientific outputs use output.root above).
+  output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A
+  compute_slurm: scripts/scientific_compute.slurm
 
 # Deployment verification artefact (written by check_environment.R --full).
 verification:
