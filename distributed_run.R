@@ -1,20 +1,21 @@
 #!/usr/bin/env Rscript
-# Control-plane coordinator (Phase 3B.1).
+# Control-plane coordinator (Phase 3B / 3D.1).
 #
 # Runs on a network-enabled login/workflow node:
 #   1. Recover local claims (sync GitHub for finished compute; never duplicate sbatch)
 #   2. Claim a pending cell type from GitHub (FF push)
-#   3. Submit an offline Slurm compute job (no GitHub on compute)
-#   4. Monitor scheduler + local completion record
-#   5. Validate outputs and update GitHub registry
-#   6. Claim the next task
+#   3. Dispatch offline compute (dummy Slurm) or scientific batch_run command
+#   4. Monitor / simulate outcome; update GitHub registry
+#   5. Claim the next task
 #
 # Shared registry settings: config/registry.yml
 # Site paths: config/<site>.yml → registry:
 #
 # Examples:
 #   Rscript distributed_run.R --site-config config/phoenix.yml --site phoenix_c1
-#   Rscript distributed_run.R --site-config config/phoenix.yml --once --duration-sec 20
+#   Rscript distributed_run.R --site-config config/phoenix.yml --site phoenix_c1 --mode scientific
+#   Rscript distributed_run.R --site-config config/phoenix.yml --site phoenix_t \
+#     --mode scientific --simulate-outcome done --once --campaign phase3d1_demo
 
 resolve_pipeline_root <- function() {
   args <- commandArgs(trailingOnly = FALSE)
@@ -46,6 +47,7 @@ parse_args <- function(argv) {
     duration_sec = 30,
     poll_seconds = 10,
     fail_cell_types = character(),
+    simulate_outcome = NULL,
     authorise_recovery = FALSE,
     recover_cell_type = NULL,
     recover_claim_id = NULL,
@@ -84,6 +86,8 @@ parse_args <- function(argv) {
       i <- i + 1L; out$poll_seconds <- as.numeric(argv[[i]])
     } else if (a == "--fail-cell-type") {
       i <- i + 1L; out$fail_cell_types <- c(out$fail_cell_types, argv[[i]])
+    } else if (a == "--simulate-outcome") {
+      i <- i + 1L; out$simulate_outcome <- argv[[i]]
     } else if (a == "--authorise-recovery") {
       out$authorise_recovery <- TRUE
     } else if (a == "--recover-cell-type") {
@@ -106,10 +110,27 @@ parse_args <- function(argv) {
   out
 }
 
+#' Construct the scientific batch_run command for a claimed cell type (not executed here).
+build_scientific_exec_command <- function(site_config, cell_type, pipeline_root) {
+  batch <- file.path(pipeline_root, "batch_run.R")
+  cfg <- normalizePath(site_config, winslash = "/", mustWork = FALSE)
+  if (!grepl("^/", site_config) && !file.exists(cfg)) {
+    alt <- file.path(pipeline_root, site_config)
+    if (file.exists(alt)) cfg <- normalizePath(alt, winslash = "/", mustWork = FALSE)
+  }
+  # Cell-type labels may contain spaces; quote for shell.
+  paste(
+    "Rscript", "--vanilla", shQuote(batch),
+    "--config", shQuote(cfg),
+    "--cell-type", shQuote(as.character(cell_type)[[1L]])
+  )
+}
+
 print_help <- function() {
   cat("distributed_run.R — control-plane GitHub coordinator (offline compute)\n\n")
   cat("  --site-config PATH   Site YAML with registry: local paths\n")
   cat("  --site NAME          Coordinator site label (unique per process)\n")
+  cat("  --mode dummy|scientific  Dummy Slurm (default) or scientific batch_run wiring\n")
   cat("  --registry-url URL   Override config/registry.yml\n")
   cat("  --registry-dir PATH  Override unique clone path\n")
   cat("  --campaign NAME      Override campaign\n")
@@ -118,6 +139,7 @@ print_help <- function() {
   cat("  --duration-sec N     Dummy compute wall sleep\n")
   cat("  --poll-seconds N     Scheduler poll interval\n")
   cat("  --once               At most one new claim after recovery\n")
+  cat("  --simulate-outcome done|failed  Registry orchestration test (no compute)\n")
   cat("  --authorise-recovery --recover-cell-type X --recover-claim-id ID\n")
   cat("  --skip-verification  Bypass deployment gate (tests only)\n")
 }
@@ -144,12 +166,28 @@ cfg <- load_registry_config(
 if (!nzchar(cfg$site) || identical(cfg$site, "unknown") || identical(cfg$site, "NA")) {
   stop("--site is required (unique label per coordinator)", call. = FALSE)
 }
-if (!identical(args$mode, "dummy")) {
-  stop("Phase 3B.1 supports --mode dummy only (batch deferred)", call. = FALSE)
+if (!args$mode %in% c("dummy", "scientific")) {
+  stop("--mode must be 'dummy' or 'scientific'", call. = FALSE)
+}
+if (!is.null(args$simulate_outcome)) {
+  args$simulate_outcome <- tolower(as.character(args$simulate_outcome)[[1L]])
+  if (!args$simulate_outcome %in% c("done", "failed")) {
+    stop("--simulate-outcome must be 'done' or 'failed'", call. = FALSE)
+  }
+}
+if (identical(args$mode, "scientific") && is.null(args$simulate_outcome) &&
+    identical(Sys.getenv("POSTERIOR_HCA_ALLOW_SCIENTIFIC_EXEC"), "1")) {
+  stop(
+    "Live scientific submission is not enabled in Phase 3D.1 ",
+    "(command construction + registry orchestration only). ",
+    "Unset POSTERIOR_HCA_ALLOW_SCIENTIFIC_EXEC and use --simulate-outcome ",
+    "for registry tests, or wait for the authorised scientific submit phase.",
+    call. = FALSE
+  )
 }
 
 # Deployment gate: require a PASS verification artefact matching current config.
-# Bypass only for isolated dummy tests with explicit env authorisation.
+# Bypass only for isolated tests with explicit env authorisation.
 site_pipe_cfg <- load_pipeline_config(args$site_config, validate = FALSE)
 gate <- require_deployment_verification(
   site_pipe_cfg,
@@ -160,7 +198,7 @@ gate <- require_deployment_verification(
     branch = cfg$branch,
     campaign = cfg$campaign
   ),
-  allow_dummy_skip = identical(args$mode, "dummy") &&
+  allow_dummy_skip = !is.null(args$simulate_outcome) &&
     identical(Sys.getenv("POSTERIOR_HCA_ALLOW_SKIP_VERIFICATION"), "1")
 )
 if (!isTRUE(gate$skipped)) {
@@ -176,7 +214,11 @@ cat("  campaign:", cfg$campaign, "\n")
 cat("  clone_dir:", cfg$clone_dir, "\n")
 cat("  state_root:", cfg$state_root, "\n")
 cat("  output_root:", cfg$output_root, "\n")
+cat("  mode:", args$mode, "\n")
 cat("  compute_slurm:", cfg$compute_slurm, "\n")
+if (!is.null(args$simulate_outcome)) {
+  cat("  simulate_outcome:", args$simulate_outcome, "(no compute / no batch_run)\n")
+}
 
 # Registry credentials stay on the control process only
 Sys.setenv(POSTERIOR_HCA_REGISTRY_URL = "")
@@ -336,7 +378,9 @@ recover_local_claims <- function() {
     synced <- 0L
     for (claim in states) {
       phase <- claim$phase %||% ""
-      if (identical(phase, "synced")) next
+      if (identical(phase, "synced") ||
+          identical(phase, "released_cmd_only") ||
+          identical(phase, "completed")) next
       # Campaign isolation: ignore foreign campaign claim state
       if (!is.null(claim$campaign) && nzchar(as.character(claim$campaign)) &&
           !identical(as.character(claim$campaign), as.character(cfg$campaign))) {
@@ -508,14 +552,62 @@ repeat {
     site = cfg$site,
     campaign = cfg$campaign,
     attempt = claim$attempt,
+    mode = args$mode,
     phase = "claimed",
     slurm_job_id = "",
     job_name = compute_job_name(claim$claim_id),
     output_root = cfg$output_root,
     claimed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
   )
+
+  # Scientific interface: always construct the batch_run command for the claim.
+  if (identical(args$mode, "scientific")) {
+    local$exec_command <- build_scientific_exec_command(
+      args$site_config, claim$cell_type, pipeline_root
+    )
+    log_line("scientific_exec_command ", local$exec_command)
+  }
   save_claim_state(cfg$state_root, local)
 
+  # Registry orchestration simulation (no Slurm / no batch_run).
+  if (!is.null(args$simulate_outcome)) {
+    final_status <- args$simulate_outcome
+    msg <- sprintf(
+      "simulated_%s mode=%s%s",
+      final_status,
+      args$mode,
+      if (!is.null(local$exec_command)) paste0(" cmd=", local$exec_command) else ""
+    )
+    local$phase <- "completed"
+    local$completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+    save_claim_state(cfg$state_root, local)
+    upd <- sync_claim_to_github(local, final_status, msg)
+    log_line(
+      "simulated remote status -> ", final_status, " for ", local$cell_type,
+      " ok=", isTRUE(upd$ok)
+    )
+    if (isTRUE(upd$ok)) n_done <- n_done + 1L
+    if (isTRUE(args$once)) break
+    next
+  }
+
+  if (identical(args$mode, "scientific")) {
+    # Wired but not executed in Phase 3D.1: release claim so campaigns stay usable.
+    log_line(
+      "scientific live submit disabled (Phase 3D.1); releasing claim after command construction"
+    )
+    rel <- authorised_release_running(
+      reg, cfg$campaign, local$cell_type, local$claim_id,
+      termination_verified = TRUE,
+      message = sprintf("phase3d1_cmd_only %s", local$exec_command %||% "")
+    )
+    local$phase <- if (isTRUE(rel$ok)) "released_cmd_only" else "release_pending"
+    save_claim_state(cfg$state_root, local)
+    if (isTRUE(args$once)) break
+    next
+  }
+
+  # Dummy mode: offline Slurm compute (unchanged)
   sub <- tryCatch(
     submit_offline_compute(local),
     error = function(e) {
