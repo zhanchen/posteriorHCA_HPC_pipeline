@@ -1,8 +1,0 @@
-campaign_id: test_local
-description: Isolated Phase 3B concurrency test campaign (dummy tasks only)
-pipeline_commit: "PLACEHOLDER"
-dataset_version: "dummy-none"
-scientific_config: "dummy"
-status: inactive
-created_at: "2026-12-04"
-notes: Do not use for production.

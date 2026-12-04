@@ -12,3 +12,4 @@ tar_*/
 *.err
 .env
 .env.*
+.tmp/
