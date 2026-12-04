@@ -1,0 +1,11 @@
+n_raw_profiles,n_raw_genes,n_after_edit_covariates,n_healthy,n_modelling_profiles_pre_abundance,n_genes_pre_abundance,design_nrow,design_ncol,design_rank,cell_type,storage_cell_type,task_index
+3486,14063,3261,2386,1691,14063,1691,10,10,cd4 fh em,cd4.fh.em,1
+5018,14063,4673,3906,3642,14063,3642,11,11,cd4 naive,cd4.naive,2
+4129,14063,3767,2891,2248,14063,2248,10,10,cd4 th2 em,cd4.th2.em,3
+6216,14063,5733,4525,4087,14063,4087,11,11,cd8 tcm,cd8.tcm,4
+6492,14063,5925,4344,3700,14063,3700,11,11,cdc,cdc,5
+6149,14063,3444,2050,1831,14063,1831,10,10,muscle,muscle,6
+850,14063,768,533,435,14063,435,10,10,nkt,nkt,7
+4808,14063,4400,2566,2416,14063,2416,11,11,pericyte,pericyte,8
+8061,14063,838,553,497,14063,497,10,10,secretory,secretory,9
+6190,14063,5653,4397,4044,14063,4044,11,11,treg,treg,10

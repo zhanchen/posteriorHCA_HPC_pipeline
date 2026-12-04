@@ -1,0 +1,11 @@
+task_index,cell_type,storage_cell_type,job_id,max_rss_kb_timev,pct_cpu_timev,elapsed_timev,max_rss_gb
+1,cd4 fh em,cd4.fh.em,17191937,2215140,99,2:39:10,2.113
+2,cd4 naive,cd4.naive,17191937,3244872,100,2:46:27,3.095
+3,cd4 th2 em,cd4.th2.em,17191937,2434008,99,2:38:07,2.321
+4,cd8 tcm,cd8.tcm,17191937,3456508,100,2:53:33,3.296
+5,cdc,cdc,17191937,3048448,101,2:49:47,2.907
+6,muscle,muscle,17191937,2029940,99,2:35:39,1.936
+7,nkt,nkt,17191937,1427508,97,56:52.94,1.361
+8,pericyte,pericyte,17191937,2343708,99,2:48:29,2.235
+9,secretory,secretory,17191937,1567004,100,1:11:01,1.494
+10,treg,treg,17192662,3148188,98,2:52:41,3.002

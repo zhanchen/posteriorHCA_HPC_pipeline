@@ -12,50 +12,41 @@ git clone git@github.com:zhanchen/posteriorHCA_HPC_pipeline.git
 cd posteriorHCA_HPC_pipeline
 source scripts/env/activate_R46_phoenix.sh   # Phoenix reference environment
 
-# 1) Verify this host can participate
+# Production
 Rscript scripts/check_environment.R --config config/phoenix.yml
-
-# 2a) Registry-driven run (control plane with GitHub access)
 Rscript distributed_run.R --config config/phoenix.yml
-
-# 2b) Or standalone single cell type (compute node)
 Rscript batch_run.R --config config/phoenix.yml --cell-type plasma
+
+# Testing (isolated registry queue + targets stores)
+Rscript scripts/check_environment.R --config config/phoenix_test.yml
+Rscript distributed_run.R --config config/phoenix_test.yml
+Rscript batch_run.R --config config/phoenix_test.yml --cell-type plasma
 ```
 
-Configuration comes from YAML: `config/phoenix.yml` (site paths / scheduler),
-`config/registry.yml` (GitHub registry; default queue `production`), and
-`config/input_dataset.yml` (canonical input identity). Use
-`POSTERIOR_HCA_QUEUE=testing` or `--queue testing` for the testing queue.
-Concurrent coordinators on one host need distinct `POSTERIOR_HCA_SITE` labels.
+Site YAML selects the registry queue (`registry.queue`) and all paths.
+Production (`config/phoenix.yml`) and testing (`config/phoenix_test.yml`) share
+the same pipeline code but never share `output.root`, `version_prefix`, or
+coordinator `state_root`.
 
-New HPC deployment: [docs/deployment.md](docs/deployment.md).
+Shared settings: `config/registry.yml`, `config/input_dataset.yml`.
+Deployment notes: [docs/deployment.md](docs/deployment.md).
+Historical pilots and phase scripts: [archive/](archive/).
 
-## What each command does
+## Layout
 
-| Command | Role |
-|---------|------|
-| `check_environment.R` | Checks software, paths, input identity, scheduler, and registry access |
-| `distributed_run.R` | Claims the next pending cell type (lowest attempt), submits offline `batch_run` via Slurm, updates `tasks.csv` + `log.csv`, continues |
-| `batch_run.R` | Builds and runs the targets pipeline for explicit `--cell-type` values |
-
-## Outputs
-
-- Scientific stores: `<output.root>/<version_prefix>_<cell>/_targets`
-- Registry: `production/` or `testing/` (`tasks.csv`, `log.csv`) in the private registry repo
-- Coordinator state / Slurm logs: `<registry.state_root>/`
+| Path | Role |
+|------|------|
+| `batch_run.R` / `distributed_run.R` / `dynamic_tar_script.R` | Production entry points + targets graph |
+| `scripts/check_environment.R` | Environment / connectivity checks |
+| `scripts/scientific_compute.slurm` | Offline compute wrapper |
+| `scripts/env/` | Activation, setup, smokes, GitHub auth notes |
+| `config/` | Site YAML, registry, input identity, manifest |
+| `functions/` | Pipeline and registry helpers |
+| `docs/` | Deployment and environment documentation |
+| `reports/` | Historical validation reports (preserved) |
+| `archive/` | Superseded pilots, benchmarks, phase scripts |
 
 ## Limitations
 
-- Phoenix is the validated reference site. Pawsey/Gadi templates are unvalidated; PBS is unsupported.
-- End-to-end registry → Slurm → scientific `batch_run` has not been production-validated after the queue-schema cutover; supervise the first run.
-- Failed tasks return to `pending` until the third failed attempt, then remain `failed`.
-
-## Model (locked in `dynamic_tar_script.R`)
-
-```r
-~ 1 + assay_groups_altered + (1 | dataset_id_altered) + tissue_groups +
-  age_decade:tissue_groups + sex:tissue_groups +
-  age_decade:sex:tissue_groups + ethnicity_groups:tissue_groups
-```
-
-ZINB; priors scale 1.4, df 3; 2 chains, 400 warmup, 500 sampling. Five downstream inference targets.
+- Phoenix is the validated reference site; Pawsey/Gadi templates are unvalidated.
+- Supervise the first scientific campaign after the queue-schema cutover.

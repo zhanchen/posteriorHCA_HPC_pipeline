@@ -1,4 +1,5 @@
 # Shared GitHub task-registry settings (all HPC sites).
+# Site YAML selects the queue via registry.queue (production or testing).
 # Site-local clone/state/output paths live in config/<site>.yml under registry:.
 
 url: git@github.com:zhanchen/posteriorHCA_registry.git
@@ -7,5 +8,5 @@ queue: production
 
 notes:
   - Queues are production/ and testing/ (tasks.csv + log.csv each).
+  - Prefer setting registry.queue in the site YAML (e.g. phoenix_test.yml).
   - Coordination metadata only; no scientific objects.
-  - Control plane claims and updates; compute jobs stay offline.

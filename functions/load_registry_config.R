@@ -1,5 +1,5 @@
-# Load shared registry.yml and optional site YAML registry: paths.
-# Precedence (highest last): registry.yml → site YAML → env → CLI overrides.
+# Load shared registry.yml and site YAML registry: paths.
+# Queue is selected only via site YAML registry.queue (fallback: registry.yml).
 
 `%||%` <- function(a, b) {
   if (is.null(a) || (length(a) == 1L && is.character(a) && !nzchar(a))) b else a
@@ -13,7 +13,7 @@ default_pipeline_root_reg <- function() {
 
 #' @param pipeline_root Repository root.
 #' @param site_config_path Optional site YAML (e.g. config/phoenix.yml).
-#' @param overrides Named list from CLI/env (url, branch, queue, clone_dir, …).
+#' @param overrides Named list (url, branch, clone_dir, site, …). Queue is not overridable.
 load_registry_config <- function(pipeline_root = NULL,
                                  site_config_path = NULL,
                                  overrides = list()) {
@@ -43,7 +43,6 @@ load_registry_config <- function(pipeline_root = NULL,
 
   env_url <- Sys.getenv("POSTERIOR_HCA_REGISTRY_URL", unset = "")
   env_dir <- Sys.getenv("POSTERIOR_HCA_REGISTRY_DIR", unset = "")
-  env_queue <- Sys.getenv("POSTERIOR_HCA_QUEUE", unset = "")
   env_site <- Sys.getenv("POSTERIOR_HCA_SITE", unset = "")
   env_state <- Sys.getenv("POSTERIOR_HCA_STATE_ROOT", unset = "")
   env_out <- Sys.getenv("POSTERIOR_HCA_OUTPUT_ROOT", unset = "")
@@ -58,12 +57,8 @@ load_registry_config <- function(pipeline_root = NULL,
     dirname(pipeline_root), "NEW_CELL_TYPE_V2A"
   )
 
-  queue <- shared$queue %||% "production"
-  # Accept legacy campaign key only as a fallback for older site YAML.
-  if (identical(queue, "production") && !is.null(shared$campaign) &&
-      identical(as.character(shared$campaign), "testing")) {
-    queue <- "testing"
-  }
+  # Queue: site YAML only (shared registry.yml as default when site omits it).
+  queue <- site_reg$queue %||% shared$queue %||% "production"
 
   cfg <- list(
     pipeline_root = pipeline_root,
@@ -82,12 +77,13 @@ load_registry_config <- function(pipeline_root = NULL,
   )
 
   if (nzchar(env_url)) cfg$url <- env_url
-  if (nzchar(env_queue)) cfg$queue <- env_queue
   if (nzchar(env_site)) cfg$site <- env_site
   if (nzchar(env_state)) cfg$state_root <- env_state
   if (nzchar(env_out)) cfg$output_root <- env_out
   if (nzchar(env_dir)) cfg$clone_dir <- env_dir
 
+  # Do not allow overrides to change queue (site YAML is authoritative).
+  overrides$queue <- NULL
   for (nm in names(overrides)) {
     val <- overrides[[nm]]
     if (!is.null(val) && !(is.character(val) && length(val) == 1L && !nzchar(val))) {

@@ -35,6 +35,7 @@ manifest: config/cell_type_manifest.csv
 # Control plane uses GitHub from a network-enabled login/workflow node.
 # Compute jobs stay offline and never touch the registry remote.
 registry:
+  queue: production
   clone_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones
   state_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/coordinator_state
   # Coordinator logs / local claim mirrors (scientific outputs use output.root above).

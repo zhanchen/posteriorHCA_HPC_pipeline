@@ -1,0 +1,11 @@
+task_index,cell_type,storage_cell_type,annotation_level,is_immune,n_pseudobulk_profiles,n_donors,n_datasets,n_tissues,selection_seed
+1,cd4 fh em,cd4.fh.em,L3_leaf,TRUE,3477,2151,94,104,20261204
+2,cd4 naive,cd4.naive,L3_leaf,TRUE,5007,2982,101,100,20261204
+3,cd4 th2 em,cd4.th2.em,L3_leaf,TRUE,4118,2353,104,109,20261204
+4,cd8 tcm,cd8.tcm,L3_leaf,TRUE,6197,3733,106,118,20261204
+5,cdc,cdc,L3_leaf,TRUE,6454,3555,105,88,20261204
+6,muscle,muscle,nonimmune_label,FALSE,5119,2465,124,130,20261204
+7,nkt,nkt,L3_leaf,TRUE,850,484,52,71,20261204
+8,pericyte,pericyte,nonimmune_label,FALSE,4130,2853,141,138,20261204
+9,secretory,secretory,nonimmune_label,FALSE,8004,733,39,51,20261204
+10,treg,treg,L3_leaf,TRUE,6172,3718,113,119,20261204

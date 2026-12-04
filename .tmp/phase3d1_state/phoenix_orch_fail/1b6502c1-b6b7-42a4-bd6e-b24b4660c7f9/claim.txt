@@ -1,0 +1,16 @@
+cell_type=nk
+claim_id=1b6502c1-b6b7-42a4-bd6e-b24b4660c7f9
+site=phoenix_orch_fail
+campaign=phase3d1_20261205001524
+attempt=1
+mode=scientific
+phase=synced
+slurm_job_id=
+job_name=p3bdt_1b6502c1b6b742a4bd6e
+output_root=/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/phase3d1_orch
+claimed_at=2026-12-05T00:16:27+1030
+exec_command=Rscript --vanilla '/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/batch_run.R' --config '/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml' --cell-type 'nk'
+completed_at=2026-12-05T00:16:27+1030
+final_status=failed
+sync_message=simulated_failed mode=scientific cmd=Rscript --vanilla '/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/batch_run.R' --config '/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml' --cell-type 'nk'
+synced_at=2026-12-05T00:16:37+1030

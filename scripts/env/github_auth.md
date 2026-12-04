@@ -37,14 +37,14 @@ After the registry exists, day-to-day coordinator operations use **git over SSH 
 - `distributed_run.R` clears `POSTERIOR_HCA_REGISTRY_URL` after reading args so child environments are less likely to inherit it.
 - Gene-level crew workers must use site `activate_R46_*.sh` only — no registry remotes, no GitHub tokens.
 
-## Control vs compute (Phase 3B.1)
+## Control vs compute
 
 | Plane | Host | GitHub | Role |
 |-------|------|--------|------|
 | Control | login / workflow | required | `distributed_run.R` claims + status updates |
-| Compute | Slurm workers | must not use | `phase3b_dummy_compute.slurm` / future `batch_run.R` |
+| Compute | Slurm workers | must not use | `scientific_compute.slurm` → `batch_run.R` |
 
-Shared URL/branch/campaign: `config/registry.yml`. Site paths: `config/<site>.yml` → `registry:`.
+Shared URL/branch: `config/registry.yml`. Queue and paths: `config/<site>.yml` → `registry:`.
 
 ```bash
 # Control plane

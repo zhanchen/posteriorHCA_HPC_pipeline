@@ -3,8 +3,9 @@
 # scientific compute (batch_run via Slurm), sync registry status.
 #
 #   Rscript distributed_run.R --config config/phoenix.yml
+#   Rscript distributed_run.R --config config/phoenix_test.yml
 #
-# Queue defaults to production/ from config/registry.yml.
+# Registry queue comes from the site YAML (registry.queue).
 # Job IDs stay in local claim state only.
 
 resolve_pipeline_root <- function() {
@@ -28,7 +29,6 @@ parse_args <- function(argv) {
   out <- list(
     config = file.path(pipeline_root, "config", "phoenix.yml"),
     site = Sys.getenv("POSTERIOR_HCA_SITE", unset = ""),
-    queue = Sys.getenv("POSTERIOR_HCA_QUEUE", unset = ""),
     poll_seconds = 30,
     authorise_recovery = FALSE,
     recover_cell_type = NULL,
@@ -44,8 +44,6 @@ parse_args <- function(argv) {
       i <- i + 1L; out$config <- argv[[i]]
     } else if (a == "--site") {
       i <- i + 1L; out$site <- argv[[i]]
-    } else if (a == "--queue") {
-      i <- i + 1L; out$queue <- argv[[i]]
     } else if (a == "--poll-seconds") {
       i <- i + 1L; out$poll_seconds <- as.numeric(argv[[i]])
     } else if (a == "--authorise-recovery") {
@@ -64,8 +62,7 @@ parse_args <- function(argv) {
 
 print_help <- function() {
   cat("distributed_run.R — registry coordinator (offline scientific compute)\n\n")
-  cat("  --config PATH   Site YAML (default config/phoenix.yml)\n")
-  cat("  --queue NAME    production (default) or testing\n")
+  cat("  --config PATH   Site YAML (default config/phoenix.yml; use phoenix_test.yml for testing)\n")
   cat("  --site NAME     Coordinator label (default: YAML site: / POSTERIOR_HCA_SITE)\n")
   cat("  --authorise-recovery --recover-cell-type X --recover-claim-id ID\n")
 }
@@ -87,7 +84,7 @@ site_pipe_cfg <- load_pipeline_config(site_config, validate = FALSE)
 cfg <- load_registry_config(
   pipeline_root = pipeline_root,
   site_config_path = site_config,
-  overrides = list(site = args$site, queue = args$queue)
+  overrides = list(site = args$site)
 )
 if (!nzchar(cfg$site) || identical(cfg$site, "unknown") || identical(cfg$site, "NA")) {
   cfg$site <- as.character(site_pipe_cfg$site %||% "site")

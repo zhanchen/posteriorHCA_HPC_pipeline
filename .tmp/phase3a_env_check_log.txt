@@ -1,0 +1,121 @@
+
+── Environment / connectivity check (Phase 3A) ─────────────────────────────────
+host: p2-log-2 
+user: a1237163 
+time: 2026-12-04 02:47:23.957237 
+SLURM_JOB_ID: none 
+pipeline_root: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS 
+execution_node: WARNING Running on login-like host; verify again on
+compute/coordinator node
+
+── R ──
+
+R version 4.6.2 (2026-10-29) 
+libPaths:
+  - /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+  - /home/a1237163/miniconda3/envs/R46_brmDE/lib/R/library
+R_version: PASS 4.6.2
+
+── Pinned packages ──
+
+pkg_brms: PASS installed=2.24.0 expected=2.24.0
+pkg_cmdstanr: PASS installed=0.9.0 expected=0.9.0
+pkg_brmDE: PASS installed=0.1.3 expected=0.1.3 sha=
+492fc89c7c13f15e6cd02ac54a3377d0eded327b
+
+── Package inventory ──
+
+  targets                      1.12.1
+  tarchetypes                  0.14.2
+  crew                         1.3.3
+  crew.cluster                 0.4.0
+  callr                        3.8.0
+  brms                         2.24.0
+  cmdstanr                     0.9.0
+  yaml                         2.3.12
+Registered S3 method overwritten by 'zellkonverter':
+  method                                             from      
+  py_to_r.pandas.core.arrays.categorical.Categorical reticulate
+  zellkonverter                1.24.0
+  HDF5Array                    1.41.6
+Registered S3 method overwritten by 'tidySummarizedExperiment':
+  method                         from     
+  as_tibble.SummarizedExperiment tidyprint
+  tidySummarizedExperiment     1.23.2
+  tidybulk                     2.3.4
+  qs2                          0.5.0
+  cli                          3.6.6
+  glue                         1.8.1
+  rhdf5                        2.58.0
+  SummarizedExperiment         1.44.0
+  tidytargets                  0.0.15
+  nanonext                     1.10.4
+  dplyr                        1.2.1
+brmDE_exports: PASS estimate_gene, hypothesis_gene, adjust_gene,
+estimate_dispersion_prior
+version_pin_drift: PASS package_versions.csv
+
+── CmdStan ──
+
+  cmdstan_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0 
+  cmdstan_version: 2.40.0 
+cmdstan: PASS
+/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0
+2.40.0
+compiler: PASS CXX=
+/home/a1237163/miniconda3/envs/R46_brmDE/bin/x86_64-conda-linux-gnu-c++ g++=
+/home/a1237163/miniconda3/envs/R46_brmDE/bin/g++
+
+── Filesystem / config ──
+
+  config: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml 
+input_dataset: PASS
+/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+size=14703236073 mtime=2026-12-02 01:10:46.864742
+output_writable: PASS
+/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A
+tmpdir_writable: PASS
+/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
+
+── Quota / capacity ──
+
+  Filesystem      Size  Used Avail Use% Mounted on
+  gpfs-2-1        1.9P  1.7P  288T  86% /scratchdata1
+disk_df: PASS Filesystem Size Used Avail Use% Mounted on | gpfs-2-1 1.9P 1.7P
+288T 86% /scratchdata1
+quota: WARNING quota output present — inspect manually (not parsed)
+
+── Scheduler (static) ──
+
+  sbatch   /usr/bin/sbatch
+  squeue   /usr/bin/squeue
+  scancel  /usr/bin/scancel
+  sinfo    /usr/bin/sinfo
+scheduler_bins: PASS sbatch/squeue/scancel/sinfo
+  squeue probe:         17191937_1   icelake phase2j_ a1237163  R      56:21      1 p3-cpu-103 |         17191937_2   icelake phase2j_ a1237163  R      56:21      1 p3-cpu-79 |         17191937_3   icelake phase2j_ a1237163  R      56:21      1 p3-cpu-81 
+squeue_probe: PASS 10 lines
+scheduler_smoke: WARNING skipped (pass --scheduler-smoke to enable)
+
+── Master / worker consistency ──
+
+activate_script: PASS
+/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+crew_listen_host: PASS helper present
+crew_connectivity: WARNING static check only; use authorised crew smoke for
+live connectivity
+
+── Git / GitHub authentication ──
+
+git_install: PASS git version 2.27.0
+Warning message:
+In system2("ssh", c("-o", "BatchMode=yes", "-o", "ConnectTimeout=15",  :
+  running command ''ssh' -o BatchMode=yes -o ConnectTimeout=15 -T git@github.com 2>&1' had status 1
+github_ssh_auth: PASS SSH auth ok (credentials not printed)
+pipeline_read: PASS e6e6a9eec70ae5bd382715d094110185f5307565 HEAD
+registry_url: WARNING POSTERIOR_HCA_REGISTRY_URL / --registry-url not set
+
+── Summary ──
+
+ℹ PASS=19  FAIL=0  WARNING=5
+Wrote /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/phase3a_env_check.csv 
+✔ No FAIL checks

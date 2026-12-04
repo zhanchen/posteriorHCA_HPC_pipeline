@@ -30,6 +30,7 @@ manifest: config/cell_type_manifest.csv
 
 # Shared URL/branch/queue: config/registry.yml. Fill site-local paths when known.
 registry:
+  queue: production
   clone_root: <PLACEHOLDER_REGISTRY_CLONE_ROOT>
   state_root: <PLACEHOLDER_COORDINATOR_STATE_ROOT>
   output_root: <PLACEHOLDER_COORDINATOR_OUTPUT_ROOT>

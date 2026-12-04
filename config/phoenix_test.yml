@@ -1,0 +1,62 @@
+# Phoenix testing site — same pipeline code as production, isolated stores.
+# Registry queue: testing/. Scientific outputs and coordinator state are separate
+# from config/phoenix.yml so targets stores never collide.
+
+site: phoenix_test
+scheduler: slurm
+pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+environment:
+  type: conda
+  name: R46_brmDE
+  activation: scripts/env/activate_R46_phoenix.sh
+  inheritance: export_all
+  renviron: scripts/env/Renviron.R46_phoenix
+  r_libs: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+  cmdstan: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0
+  conda_prefix: null
+
+input:
+  h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+  dataset_manifest: config/input_dataset.yml
+
+output:
+  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_TEST
+  version_prefix: V2A_TEST
+
+tmpdir: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46_test
+
+manifest: config/cell_type_manifest.csv
+
+registry:
+  queue: testing
+  clone_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/clones
+  state_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/registry_remotes/coordinator_state_test
+  output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_TEST
+  compute_slurm: scripts/scientific_compute.slurm
+
+verification:
+  checksum_cache: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/input_checksum_cache_test.json
+
+slurm:
+  account: saigencir003
+  partition: null
+  script_lines: |
+    #SBATCH -A saigencir003
+    #SBATCH --export=ALL
+    source /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh
+    export R_MAKEVARS_USER=/dev/null
+    export R_PROFILE_USER=/dev/null
+
+targets:
+  use_crew: true
+  store_name: _targets
+
+watchdog:
+  idle_minutes: 120
+  poll_seconds: 600
+  max_restarts: 3
+
+notes:
+  - Testing only. Does not share output.root or version_prefix with production.
+  - Same dynamic_tar_script.R / batch_run.R as production.

@@ -65,7 +65,6 @@ Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role
 ```
 
 Critical `FAIL` or mandatory `NOT_TESTED` in `--full` → non-zero exit.
-`distributed_run.R` requires a matching PASS verification JSON (see `verification.result_path` in `config/phoenix.yml`).
 
 See also `docs/deployment.md`.
 
@@ -75,12 +74,12 @@ See also `docs/deployment.md`.
 |------|------|
 | Pipeline | `/hpcfs/groups/.../chen/HPC_posterior/TAR_SCRIPTS` |
 | Input H5AD v2 | `/hpcfs/groups/.../chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad` |
-| Production campaign | `.../NEW_CELL_TYPE_V2A` |
-| Pilot 2I store | `.../NEW_CELL_TYPE_V2A_PILOT_2I` (**do not overwrite**) |
+| Production outputs | `.../NEW_CELL_TYPE_V2A` (`config/phoenix.yml`) |
+| Testing outputs | `.../NEW_CELL_TYPE_V2A_TEST` (`config/phoenix_test.yml`) |
 | Isolated R libs | `.../RLibs_R46_brmDE` |
-| CmdStan | `.../cmdstan-2.40.0` (2.39.0 retained) |
-| TMPDIR | `.../tmp_r46` |
-| Registry clones (Phase 3B) | `.../registry_remotes/` |
+| CmdStan | `.../cmdstan-2.40.0` |
+| TMPDIR | `.../tmp_r46` (production) / `.../tmp_r46_test` (testing) |
+| Registry clones / state | `.../registry_remotes/` |
 
 ## Master vs workers (scientific `batch_run`)
 
@@ -89,14 +88,14 @@ See also `docs/deployment.md`.
 - Do **not** propagate registry credentials to gene-level crew workers.
 - Crew host resolution: `functions/crew_listen_host.R` (override `POSTERIOR_HCA_CREW_HOST`).
 
-## Phase 3B.1 control / compute separation
+## Control / compute separation
 
 ```bash
-# On login/workflow node with GitHub egress (after check_environment --full PASS):
-bash scripts/phase3b_prepare_and_submit.sh
-# Control plane: distributed_run.R claims on GitHub, sbatch offline dummy jobs
-# Compute: scripts/phase3b_dummy_compute.slurm (1 CPU, 2 GB; no GitHub)
+# Login/workflow node with GitHub egress:
+Rscript distributed_run.R --config config/phoenix.yml
+# or testing:
+Rscript distributed_run.R --config config/phoenix_test.yml
 ```
 
-Local claim/job state: `registry_remotes/coordinator_state/` (survives coordinator restart).
+Local claim/job state: site `registry.state_root` (survives coordinator restart).
 Do **not** run `distributed_run.R` as a Slurm compute job for registry coordination.

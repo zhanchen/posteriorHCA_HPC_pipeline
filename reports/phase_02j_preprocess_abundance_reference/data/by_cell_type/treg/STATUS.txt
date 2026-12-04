@@ -1,0 +1,5 @@
+status=ok
+cell_type=treg
+storage_cell_type=treg
+result_rds=/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/reports/phase_02j_preprocess_abundance_reference/data/by_cell_type/treg/result.rds
+

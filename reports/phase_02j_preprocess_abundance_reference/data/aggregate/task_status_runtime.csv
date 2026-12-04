@@ -1,0 +1,11 @@
+task_index,cell_type,storage_cell_type,status,elapsed_sec,slurm_job_id,hostname,gc_mem_mb_after,error_message
+1,cd4 fh em,cd4.fh.em,ok,9539.838000000002,17191943,p3-cpu-103,541,NA
+2,cd4 naive,cd4.naive,ok,9973.062,17191944,p3-cpu-79,542.5,NA
+3,cd4 th2 em,cd4.th2.em,ok,9476.626,17191945,p3-cpu-81,541.5,NA
+4,cd8 tcm,cd8.tcm,ok,10402.427,17191946,p3-cpu-83,543.1,NA
+5,cdc,cdc,ok,10175.863000000001,17191947,p3-cpu-83,542.8000000000001,NA
+6,muscle,muscle,ok,9311.505000000001,17191948,p2-cpu-39,540.9000000000001,NA
+7,nkt,nkt,ok,3309.5870000000004,17191949,p2-cpu-40,539.4,NA
+8,pericyte,pericyte,ok,10091.127,17191950,p2-cpu-40,541.5,NA
+9,secretory,secretory,ok,4242.853,17191951,p2-cpu-40,539.5,NA
+10,treg,treg,ok,10318.616,17192662,p2-cpu-23,543,NA

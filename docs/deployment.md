@@ -11,7 +11,7 @@ site-specific paths discovered locally — never invent module names, accounts, 
 | Private task registry | `git@github.com:zhanchen/posteriorHCA_registry.git` (`production/` / `testing/`) |
 | Software pins | `docs/environment/package_versions.csv`, `docs/environment/requirements.md` |
 | Canonical input identity | `config/input_dataset.yml` |
-| Site template | `config/phoenix.yml` (reference) / `config/pawsey.yml` (placeholders) |
+| Site YAML | `config/phoenix.yml` (production), `config/phoenix_test.yml` (testing), `config/pawsey.yml` (template) |
 
 ## Architecture
 
@@ -23,14 +23,14 @@ distributed_run.R                       scientific_compute.slurm → batch_run.R
   claim → sbatch → monitor → sync       no GitHub access
 ```
 
-Registry queues: `production/` (default) and `testing/`, each with `tasks.csv`
-and `log.csv`. Job IDs stay local to the coordinator.
+Site YAML selects `registry.queue` and all output/state paths. Production and
+testing must not share `output.root` or `version_prefix`.
 
 ## Deployment steps
 
 1. Discover scheduler, account, partitions, shared mounts, and software provisioning.
 2. Provision the environment (`docs/environment/requirements.md`). Phoenix: `bash scripts/env/setup_R46_phoenix.sh` then `source scripts/env/activate_R46_phoenix.sh`.
-3. Create site YAML from `config/phoenix.yml` / `config/pawsey.yml` (paths, `registry.*`, `slurm.account`, `slurm.script_lines`).
+3. Create or fill site YAML (`config/phoenix.yml` / `config/phoenix_test.yml` / `config/pawsey.yml`).
 4. Obtain the canonical H5AD from `config/input_dataset.yml` and verify MD5.
 5. Configure GitHub SSH for the control plane only (`scripts/env/github_auth.md`).
 6. Verify and run:

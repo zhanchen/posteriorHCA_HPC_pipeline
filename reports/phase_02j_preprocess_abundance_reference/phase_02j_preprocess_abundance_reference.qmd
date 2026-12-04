@@ -1,0 +1,1050 @@
+---
+title: "Phase 2J — Abundance-threshold sensitivity and reference-sample library-size assessment"
+subtitle: "Ten randomly selected published cell types; preprocessing only (no model fitting)"
+date: today
+date-format: "DD MMM YYYY"
+title-block-banner: true
+author:
+  - name: Chen Zhan
+    orcid: 0000-0002-4794-8339
+    email: chen.zhan@adelaide.edu.au
+    affiliation:
+      - id: sgc
+        name: SAiGENCI, The University of Adelaide
+params:
+  mode: "report" # compute | report
+  cell_type_index: 1
+  pipeline_root: "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS"
+  h5ad: "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad"
+  assessment_dir: "."
+  selection_seed: 20261204
+  reference_selection_seed: 1
+  n_genes_selection_subset: 2000
+  production_cpm: 60
+  production_prop: 0.7
+  cpm_grid: "10,30,60,100,200"
+  prop_grid: "0.5,0.7,0.9"
+format:
+  html:
+    theme: minty
+    df-print: paged
+    code-line-numbers: true
+    embed-resources: true
+    code-fold: true
+    code-fold-default: true
+    toc: true
+    toc-location: left
+    toc-title: "Menu"
+knitr:
+  opts_chunk:
+    message: false
+    warning: false
+    fig.width: 8
+    fig.height: 4.5
+    dpi: 120
+editor: source
+abstract: |
+  This assessment reuses production preprocessing (healthy-only filter, design-aware
+  `keep_abundant`, mean-library-size reference on a seeded 2000-gene subset, TMMwsp,
+  `offset = log(effective_library_size)`) without crew or model fitting. Ten published
+  cell types are processed independently. We (i) vary abundance CPM / proportion
+  thresholds while reusing the pre-filter SummarizedExperiment and design matrix, and
+  (ii) investigate whether the Phase 2D plasma reference effective-library-size
+  discrepancy (reference ≫ median) is common across cell types. Report mode aggregates
+  portable per-cell-type RDS outputs only.
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+assess_dir <- normalizePath(params$assessment_dir, winslash = "/", mustWork = TRUE)
+data_dir <- file.path(assess_dir, "data")
+by_ct_dir <- file.path(data_dir, "by_cell_type")
+manifest_path <- file.path(data_dir, "selected_cell_types.csv")
+dir.create(by_ct_dir, recursive = TRUE, showWarnings = FALSE)
+
+mode <- tolower(as.character(params$mode))
+stopifnot(mode %in% c("compute", "report"))
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(tibble)
+  library(readr)
+  library(ggplot2)
+  library(knitr)
+})
+
+parse_num_grid <- function(x) {
+  as.numeric(strsplit(as.character(x), ",", fixed = TRUE)[[1]])
+}
+cpm_grid <- parse_num_grid(params$cpm_grid)
+prop_grid <- parse_num_grid(params$prop_grid)
+stopifnot(length(cpm_grid) > 0, length(prop_grid) > 0)
+
+theme_multipanel <-
+  ggplot2::theme_bw() +
+  ggplot2::theme(
+    panel.border = ggplot2::element_blank(),
+    axis.line = ggplot2::element_line(linewidth = 0.1),
+    panel.grid.major = ggplot2::element_blank(),
+    panel.grid.minor = ggplot2::element_blank(),
+    legend.position = "bottom",
+    strip.background = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_text(size = 8),
+    axis.title.x = ggplot2::element_text(size = 8),
+    axis.text.x = ggplot2::element_text(size = 7),
+    axis.text.y = ggplot2::element_text(size = 7),
+    strip.text = ggplot2::element_text(size = 8),
+    legend.title = ggplot2::element_text(size = 8),
+    legend.text = ggplot2::element_text(size = 7),
+    plot.title = ggplot2::element_text(size = 9),
+    plot.margin = ggplot2::margin(2, 2, 2, 2, "mm")
+  )
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+kbl <- function(x, digits = 3, ...) knitr::kable(x, digits = digits, ...)
+n_of <- function(x) format(x, big.mark = ",")
+skewness <- function(x) {
+  x <- as.numeric(x)
+  x <- x[is.finite(x)]
+  n <- length(x)
+  if (n < 3L) return(NA_real_)
+  m <- mean(x)
+  s <- stats::sd(x)
+  if (!is.finite(s) || s <= 0) return(NA_real_)
+  mean(((x - m) / s)^3)
+}
+pct_rank <- function(x, value) {
+  x <- as.numeric(x)
+  x <- x[is.finite(x)]
+  if (!length(x) || !is.finite(value)) return(NA_real_)
+  100 * mean(x <= value)
+}
+safe_file_sha256 <- function(path) {
+  if (!file.exists(path)) return(NA_character_)
+  unname(tools::md5sum(path)) # portable lightweight stamp; full sha recorded when available
+}
+
+storage_slug <- function(x) gsub("[^A-Za-z0-9._-]+", ".", x)
+result_path_for <- function(storage_cell_type) {
+  file.path(by_ct_dir, storage_slug(storage_cell_type), "result.rds")
+}
+```
+
+# Objective
+
+Assess production-style pseudobulk preprocessing across **ten randomly selected** published cell types (`selection_seed = `r params$selection_seed`):
+
+1. **Abundance-threshold sensitivity** — gene retention under a CPM × proportion grid, reusing the pre-abundance SummarizedExperiment and design matrix.
+2. **Reference effective library size** — whether the Phase 2D plasma pattern (reference effective library size ≫ median; ratio ≈ 43 under CPM 60 / proportion 0.7) is reproducible and common.
+
+**Out of scope:** crew, Stan/brmDE fitting, and any change to the production reference-selection strategy or pipeline code.
+
+```{r}
+#| label: load-manifest
+stopifnot(file.exists(manifest_path))
+manifest <- readr::read_csv(manifest_path, show_col_types = FALSE)
+stopifnot(nrow(manifest) == 10L, all(c("task_index", "cell_type", "storage_cell_type") %in% names(manifest)))
+manifest <- dplyr::arrange(manifest, task_index)
+```
+
+::: {.callout-note}
+## Inputs used
+
+* **Mode:** ``r mode``
+* **Pipeline root (HPC):** ``r params$pipeline_root``
+* **H5AD (HPC; compute only):** ``r params$h5ad``
+* **Assessment folder:** ``r assess_dir``
+* **Selected-cell-type manifest:** ``r manifest_path``
+* **Production abundance defaults:** CPM ``r params$production_cpm``, proportion ``r params$production_prop``
+* **Sensitivity grid:** CPM ∈ {`r paste(cpm_grid, collapse = ", ")`}; proportion ∈ {`r paste(prop_grid, collapse = ", ")`}
+* **Reference selection (unchanged):** closest to mean library size on a seeded ``r params$n_genes_selection_subset``-gene subset (`set.seed(`r params$reference_selection_seed`)`), **before** abundance filtering; TMMwsp; `offset = log(effective_library_size)`
+
+Change paths with Quarto `-P` flags. Report mode needs only `data/` and does not read the H5AD.
+:::
+
+```{r}
+#| label: manifest-table
+kbl(
+  manifest |>
+    dplyr::transmute(
+      task = task_index,
+      cell_type,
+      storage_id = storage_cell_type,
+      raw_profiles = n_of(n_pseudobulk_profiles),
+      immune = ifelse(is_immune, "yes", "no")
+    )
+)
+```
+
+```{r}
+#| label: compute-helpers
+#| eval: !expr identical(mode, "compute")
+
+sanitize_se_colnames <- function(se) {
+  cd <- SummarizedExperiment::colData(se)
+  names(cd) <- gsub("_+", "_", names(cd))
+  SummarizedExperiment::colData(se) <- cd
+  rd <- SummarizedExperiment::rowData(se)
+  if (!is.null(rd) && ncol(rd)) {
+    names(rd) <- gsub("_+", "_", names(rd))
+    SummarizedExperiment::rowData(se) <- rd
+  }
+  se
+}
+
+quantile_tbl <- function(x, probs = c(0, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1)) {
+  x <- as.numeric(x)
+  x <- x[is.finite(x)]
+  if (!length(x)) {
+    return(tibble::tibble(prob = probs, value = rep(NA_real_, length(probs))))
+  }
+  tibble::tibble(prob = probs, value = as.numeric(stats::quantile(x, probs = probs, names = FALSE)))
+}
+
+hist_bins <- function(x, breaks = 60L) {
+  x <- as.numeric(x)
+  x <- x[is.finite(x)]
+  if (!length(x)) {
+    return(tibble::tibble(bin_left = numeric(), bin_right = numeric(), count = integer()))
+  }
+  h <- graphics::hist(x, breaks = breaks, plot = FALSE)
+  tibble::tibble(
+    bin_left = h$breaks[-length(h$breaks)],
+    bin_right = h$breaks[-1],
+    count = as.integer(h$counts)
+  )
+}
+
+run_one_abundance <- function(se_base, design, reference_sample, cpm, prop) {
+  se <- se_base |>
+    tidybulk::keep_abundant(
+      design = design,
+      minimum_count_per_million = cpm,
+      minimum_proportion = prop
+    )
+  if (".abundant" %in% colnames(SummarizedExperiment::rowData(se))) {
+    se <- se[SummarizedExperiment::rowData(se)$.abundant %in% TRUE, , drop = FALSE]
+  }
+  n_genes <- nrow(se)
+  se <- se |>
+    tidybulk::scale_abundance(method = "TMMwsp", reference_sample = reference_sample)
+  se <- sanitize_se_colnames(se)
+  if (!("effective_library_size" %in% colnames(SummarizedExperiment::colData(se)))) {
+    stop("effective_library_size missing after scale_abundance()", call. = FALSE)
+  }
+  se <- se |>
+    dplyr::mutate(offset = log(effective_library_size))
+
+  offs <- as.numeric(SummarizedExperiment::colData(se)$offset)
+  els <- as.numeric(SummarizedExperiment::colData(se)$effective_library_size)
+  ref_idx <- match(reference_sample, colnames(se))
+  med_el <- stats::median(els, na.rm = TRUE)
+  ref_el <- if (is.finite(ref_idx)) els[[ref_idx]] else NA_real_
+  med_off <- stats::median(offs, na.rm = TRUE)
+  ref_off <- if (is.finite(ref_idx)) offs[[ref_idx]] else NA_real_
+
+  list(
+    summary = tibble::tibble(
+      minimum_count_per_million = cpm,
+      minimum_proportion = prop,
+      is_production = isTRUE(all.equal(cpm, as.numeric(params$production_cpm))) &&
+        isTRUE(all.equal(prop, as.numeric(params$production_prop))),
+      n_genes_retained = n_genes,
+      n_profiles = ncol(se),
+      median_offset = med_off,
+      reference_offset = ref_off,
+      median_effective_library_size = med_el,
+      reference_effective_library_size = ref_el,
+      reference_to_median_el_ratio = ref_el / med_el,
+      reference_offset_minus_median = ref_off - med_off,
+      offset_iqr_low = as.numeric(stats::quantile(offs, 0.25, names = FALSE, na.rm = TRUE)),
+      offset_iqr_high = as.numeric(stats::quantile(offs, 0.75, names = FALSE, na.rm = TRUE))
+    ),
+    production_detail = if (
+      isTRUE(all.equal(cpm, as.numeric(params$production_cpm))) &&
+        isTRUE(all.equal(prop, as.numeric(params$production_prop)))
+    ) {
+      tibble::tibble(
+        sample_id = colnames(se),
+        offset = offs,
+        effective_library_size = els,
+        is_reference = colnames(se) == reference_sample
+      )
+    } else {
+      NULL
+    }
+  )
+}
+
+compute_cell_type <- function(cell_type, storage_cell_type, task_index) {
+  t0 <- proc.time()
+  mem_before <- sum(gc()[, 2], na.rm = TRUE)
+
+  pipeline_root <- params$pipeline_root
+  h5ad <- params$h5ad
+  stopifnot(dir.exists(pipeline_root), file.exists(h5ad))
+
+  edit_cov_path <- file.path(pipeline_root, "functions", "edit_covariates.R")
+  dyn_path <- file.path(pipeline_root, "dynamic_tar_script.R")
+  stopifnot(file.exists(edit_cov_path), file.exists(dyn_path))
+
+  Sys.setenv(
+    DISEASE_GROUPS_FURTHER_CSV = file.path(
+      pipeline_root, "config/resources/disease_data_grouped_further.csv"
+    )
+  )
+  source(edit_cov_path, local = FALSE)
+
+  git_sha <- tryCatch(
+    system2("git", c("-C", pipeline_root, "rev-parse", "HEAD"), stdout = TRUE, stderr = FALSE)[1],
+    error = function(e) NA_character_
+  )
+
+  provenance <- list(
+    pipeline_root = pipeline_root,
+    h5ad = h5ad,
+    git_sha = git_sha,
+    dynamic_tar_script_md5 = safe_file_sha256(dyn_path),
+    edit_covariates_md5 = safe_file_sha256(edit_cov_path),
+    tidybulk_version = as.character(utils::packageVersion("tidybulk")),
+    zellkonverter_version = as.character(utils::packageVersion("zellkonverter")),
+    reference_selection = "mean_library_size_2000gene_subset",
+    reference_selection_seed = as.integer(params$reference_selection_seed),
+    n_genes_selection_subset = as.integer(params$n_genes_selection_subset),
+    production_cpm = as.numeric(params$production_cpm),
+    production_prop = as.numeric(params$production_prop),
+    note = paste(
+      "Preprocessing mirrors dynamic_tar_script.R pseudobulk_sample +",
+      "phase2d_preprocess_summary.R (.abundant row filter before scale_abundance).",
+      "Reference selection strategy unchanged."
+    )
+  )
+
+  se <- zellkonverter::readH5AD(h5ad, use_hdf5 = TRUE, reader = "R") |>
+    dplyr::filter(cell_type_unified_ensemble == cell_type)
+  rownames(se) <- stringr::str_remove(rownames(se), "_X$")
+  n_raw_profiles <- ncol(se)
+  n_raw_genes <- nrow(se)
+  colnames_unique <- !anyDuplicated(colnames(se))
+  if (!colnames_unique) {
+    stop("SummarizedExperiment colnames are not unique for ", cell_type, call. = FALSE)
+  }
+
+  cd <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
+  cd$pseudobulk_id <- colnames(se)
+  cd$cell_type <- cd$cell_type_unified_ensemble
+  cd <- edit_covariates(cd)
+  n_after_edit <- nrow(cd)
+  n_healthy <- sum(cd$disease_groups == "Normal", na.rm = TRUE)
+
+  cd <- cd[cd$disease_groups == "Normal", , drop = FALSE]
+  if (!nrow(cd)) stop("No healthy profiles remain for ", cell_type, call. = FALSE)
+
+  idx <- match(cd$pseudobulk_id, colnames(se))
+  if (anyNA(idx)) stop("Metadata alignment failed for ", cell_type, call. = FALSE)
+  se <- se[, idx, drop = FALSE]
+  rownames(cd) <- colnames(se)
+  SummarizedExperiment::colData(se) <- S4Vectors::DataFrame(cd, check.names = FALSE)
+
+  samples_ok <-
+    (SummarizedExperiment::assay(se) > 0) |>
+    colSums() |>
+    magrittr::divide_by(nrow(se)) |>
+    dplyr::between(0.1, 1)
+  se <- se[, samples_ok]
+
+  se <- se |>
+    dplyr::mutate(
+      sex = dplyr::if_else(is.na(sex), "unknown", sex),
+      ethnicity_groups = dplyr::if_else(
+        is.na(ethnicity_groups), "Other/Unknown", ethnicity_groups
+      )
+    ) |>
+    dplyr::filter(sex != "unknown") |>
+    dplyr::filter(!is.na(age_bin))
+
+  n_modelling_profiles_pre_abundance <- ncol(se)
+  n_genes_pre_abundance <- nrow(se)
+
+  counts <- SummarizedExperiment::assay(se, "counts")
+  set.seed(as.integer(params$reference_selection_seed))
+  gene_idx <- if (nrow(se) > as.integer(params$n_genes_selection_subset)) {
+    sort(sample.int(nrow(se), size = as.integer(params$n_genes_selection_subset)))
+  } else {
+    seq_len(nrow(se))
+  }
+  lib_sizes_subset <- as.numeric(colSums(counts[gene_idx, , drop = FALSE]))
+  lib_sizes_full <- as.numeric(colSums(counts))
+  mean_library_size <- mean(lib_sizes_subset)
+  reference_index <- which.min(abs(lib_sizes_subset - mean_library_size))
+  reference_sample <- colnames(se)[reference_index]
+
+  se_for_design <- se |>
+    tidybulk::resolve_complete_confounders_of_non_interest(sex, age_decade)
+  design <- stats::model.matrix(
+    ~ sex___altered + age_decade___altered,
+    data = droplevels(as.data.frame(SummarizedExperiment::colData(se_for_design)))
+  )
+  stopifnot(nrow(design) == ncol(se_for_design))
+
+  # Reuse se_for_design + design across the abundance grid (no H5AD re-read).
+  abundance_grid <- tidyr::expand_grid(
+    minimum_count_per_million = cpm_grid,
+    minimum_proportion = prop_grid
+  )
+
+  sens_rows <- list()
+  production_offsets <- NULL
+  for (i in seq_len(nrow(abundance_grid))) {
+    cpm <- abundance_grid$minimum_count_per_million[[i]]
+    prop <- abundance_grid$minimum_proportion[[i]]
+    one <- run_one_abundance(se_for_design, design, reference_sample, cpm, prop)
+    sens_rows[[i]] <- one$summary
+    if (!is.null(one$production_detail)) production_offsets <- one$production_detail
+  }
+  abundance_sensitivity <- dplyr::bind_rows(sens_rows)
+
+  prod <- abundance_sensitivity |>
+    dplyr::filter(is_production) |>
+    dplyr::slice(1)
+
+  reference_block <- list(
+    reference_sample = reference_sample,
+    reference_index = as.integer(reference_index),
+    mean_libsize_subset = mean_library_size,
+    reference_libsize_subset = lib_sizes_subset[[reference_index]],
+    reference_libsize_full = lib_sizes_full[[reference_index]],
+    percentile_subset = pct_rank(lib_sizes_subset, lib_sizes_subset[[reference_index]]),
+    percentile_full = pct_rank(lib_sizes_full, lib_sizes_full[[reference_index]]),
+    skewness_subset = skewness(lib_sizes_subset),
+    skewness_full = skewness(lib_sizes_full),
+    mean_over_median_subset = mean_library_size / stats::median(lib_sizes_subset),
+    mean_over_median_full = mean(lib_sizes_full) / stats::median(lib_sizes_full),
+    production_reference_to_median_el_ratio = prod$reference_to_median_el_ratio,
+    production_reference_offset = prod$reference_offset,
+    production_median_offset = prod$median_offset
+  )
+
+  mem_after <- sum(gc()[, 2], na.rm = TRUE)
+  elapsed <- (proc.time() - t0)[["elapsed"]]
+
+  list(
+    status = "ok",
+    task_index = as.integer(task_index),
+    cell_type = cell_type,
+    storage_cell_type = storage_cell_type,
+    provenance = provenance,
+    resources = list(
+      slurm_job_id = Sys.getenv("SLURM_JOB_ID", unset = NA_character_),
+      slurm_array_task_id = Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_),
+      cpus_on_node = Sys.getenv("SLURM_CPUS_ON_NODE", unset = NA_character_),
+      mem_requested = Sys.getenv("SLURM_MEM_PER_NODE", unset = NA_character_),
+      hostname = Sys.info()[["nodename"]],
+      elapsed_sec = unname(elapsed),
+      gc_mem_mb_before = unname(mem_before),
+      gc_mem_mb_after = unname(mem_after),
+      gc_mem_mb_delta = unname(mem_after - mem_before),
+      r_version = R.version.string
+    ),
+    pipeline_counts = tibble::tibble(
+      n_raw_profiles = n_raw_profiles,
+      n_raw_genes = n_raw_genes,
+      n_after_edit_covariates = n_after_edit,
+      n_healthy = n_healthy,
+      n_modelling_profiles_pre_abundance = n_modelling_profiles_pre_abundance,
+      n_genes_pre_abundance = n_genes_pre_abundance,
+      design_nrow = nrow(design),
+      design_ncol = ncol(design),
+      design_rank = qr(design)$rank
+    ),
+    reference = reference_block,
+    library_size = list(
+      subset = lib_sizes_subset,
+      full = lib_sizes_full,
+      quantiles_subset = quantile_tbl(lib_sizes_subset),
+      quantiles_full = quantile_tbl(lib_sizes_full),
+      hist_subset = hist_bins(lib_sizes_subset),
+      hist_full = hist_bins(lib_sizes_full),
+      hist_log10_full = hist_bins(log10(pmax(lib_sizes_full, 1)))
+    ),
+    abundance_sensitivity = abundance_sensitivity,
+    production_offsets = production_offsets,
+    production_offset_hist = if (!is.null(production_offsets)) {
+      hist_bins(production_offsets$offset)
+    } else {
+      NULL
+    },
+    production_el_hist = if (!is.null(production_offsets)) {
+      hist_bins(log10(pmax(production_offsets$effective_library_size, 1)))
+    } else {
+      NULL
+    }
+  )
+}
+```
+
+```{r}
+#| label: compute-run
+#| eval: !expr identical(mode, "compute")
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(tibble)
+  library(stringr)
+  library(purrr)
+  library(forcats)
+  library(magrittr)
+  library(readr)
+  library(ggplot2)
+  library(SummarizedExperiment)
+  library(S4Vectors)
+  library(tidySummarizedExperiment)
+  library(tidybulk)
+  library(zellkonverter)
+  library(cli)
+})
+
+task_index <- as.integer(params$cell_type_index)
+stopifnot(task_index >= 1L, task_index <= nrow(manifest))
+row <- manifest[manifest$task_index == task_index, , drop = FALSE]
+stopifnot(nrow(row) == 1L)
+
+ct <- row$cell_type[[1]]
+storage_ct <- row$storage_cell_type[[1]]
+out_dir <- file.path(by_ct_dir, storage_slug(storage_ct))
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# Isolate intermediates per task
+Sys.setenv(TMPDIR = file.path(out_dir, "tmp"))
+dir.create(Sys.getenv("TMPDIR"), recursive = TRUE, showWarnings = FALSE)
+
+cli::cli_alert_info("Phase 2J compute: task {task_index} / {ct} -> {out_dir}")
+
+result <- tryCatch(
+  compute_cell_type(ct, storage_ct, task_index),
+  error = function(e) {
+    list(
+      status = "failed",
+      task_index = task_index,
+      cell_type = ct,
+      storage_cell_type = storage_ct,
+      error_message = conditionMessage(e),
+      resources = list(
+        slurm_job_id = Sys.getenv("SLURM_JOB_ID", unset = NA_character_),
+        slurm_array_task_id = Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_),
+        hostname = Sys.info()[["nodename"]],
+        elapsed_sec = NA_real_
+      )
+    )
+  }
+)
+
+out_rds <- file.path(out_dir, "result.rds")
+saveRDS(result, out_rds)
+writeLines(
+  sprintf(
+    "status=%s\ncell_type=%s\nstorage_cell_type=%s\nresult_rds=%s\n",
+    result$status, ct, storage_ct, out_rds
+  ),
+  file.path(out_dir, "STATUS.txt")
+)
+cli::cli_alert_success("Wrote {out_rds} (status={result$status})")
+
+# Exit the R session after persisting results. Prefer this over knit_exit() so
+# Quarto does not attempt further HTML/YAML steps from a shifted working directory.
+if (identical(result$status, "ok")) {
+  quit(save = "no", status = 0)
+}
+quit(save = "no", status = 1)
+```
+
+# Validation of compute outputs
+
+```{r}
+#| label: validate-outputs
+#| eval: !expr identical(mode, "report")
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(tibble)
+  library(stringr)
+  library(purrr)
+  library(readr)
+  library(ggplot2)
+  library(knitr)
+})
+theme_set(theme_multipanel)
+
+expected <- manifest
+paths <- result_path_for(expected$storage_cell_type)
+validation <- expected |>
+  mutate(
+    result_rds = paths,
+    exists = file.exists(paths)
+  )
+
+load_one <- function(path, cell_type, storage_cell_type, task_index) {
+  if (!file.exists(path)) {
+    return(list(
+      status = "missing",
+      task_index = task_index,
+      cell_type = cell_type,
+      storage_cell_type = storage_cell_type,
+      error_message = paste("Missing result RDS:", path)
+    ))
+  }
+  obj <- readRDS(path)
+  if (is.null(obj$status)) obj$status <- "unknown"
+  obj
+}
+
+results <- pmap(
+  list(
+    path = validation$result_rds,
+    cell_type = validation$cell_type,
+    storage_cell_type = validation$storage_cell_type,
+    task_index = validation$task_index
+  ),
+  load_one
+)
+names(results) <- validation$storage_cell_type
+
+status_tbl <- map_dfr(results, function(x) {
+  tibble(
+    task_index = x$task_index %||% NA_integer_,
+    cell_type = x$cell_type %||% NA_character_,
+    storage_cell_type = x$storage_cell_type %||% NA_character_,
+    status = x$status %||% "unknown",
+    elapsed_sec = x$resources$elapsed_sec %||% NA_real_,
+    slurm_job_id = x$resources$slurm_job_id %||% NA_character_,
+    hostname = x$resources$hostname %||% NA_character_,
+    gc_mem_mb_after = x$resources$gc_mem_mb_after %||% NA_real_,
+    error_message = x$error_message %||% NA_character_
+  )
+}) |>
+  arrange(task_index)
+
+n_ok <- sum(status_tbl$status == "ok", na.rm = TRUE)
+n_expected <- nrow(expected)
+all_complete <- identical(n_ok, n_expected)
+failed_tbl <- status_tbl |> filter(status != "ok")
+
+# Persist aggregate tables for portability / re-render without recomputing.
+agg_dir <- file.path(data_dir, "aggregate")
+dir.create(agg_dir, recursive = TRUE, showWarnings = FALSE)
+
+ok_results <- results[map_lgl(results, \(x) identical(x$status, "ok"))]
+
+runtime_tbl <- status_tbl
+readr::write_csv(runtime_tbl, file.path(agg_dir, "task_status_runtime.csv"))
+
+if (length(ok_results)) {
+  abundance_tbl <- map_dfr(ok_results, "abundance_sensitivity", .id = "storage_cell_type") |>
+    left_join(
+      status_tbl |> select(storage_cell_type, cell_type, task_index),
+      by = "storage_cell_type"
+    )
+  reference_tbl <- map_dfr(ok_results, function(x) {
+    as_tibble(x$reference) |>
+      mutate(
+        cell_type = x$cell_type,
+        storage_cell_type = x$storage_cell_type,
+        task_index = x$task_index,
+        n_profiles = x$pipeline_counts$n_modelling_profiles_pre_abundance,
+        n_genes_raw = x$pipeline_counts$n_genes_pre_abundance
+      )
+  })
+  pipeline_tbl <- map_dfr(ok_results, function(x) {
+    x$pipeline_counts |>
+      mutate(
+        cell_type = x$cell_type,
+        storage_cell_type = x$storage_cell_type,
+        task_index = x$task_index
+      )
+  })
+  provenance_tbl <- map_dfr(ok_results, function(x) {
+    tibble(
+      cell_type = x$cell_type,
+      storage_cell_type = x$storage_cell_type,
+      git_sha = x$provenance$git_sha %||% NA_character_,
+      tidybulk_version = x$provenance$tidybulk_version %||% NA_character_,
+      zellkonverter_version = x$provenance$zellkonverter_version %||% NA_character_,
+      dynamic_tar_script_md5 = x$provenance$dynamic_tar_script_md5 %||% NA_character_,
+      edit_covariates_md5 = x$provenance$edit_covariates_md5 %||% NA_character_
+    )
+  })
+  readr::write_csv(abundance_tbl, file.path(agg_dir, "abundance_sensitivity.csv"))
+  readr::write_csv(reference_tbl, file.path(agg_dir, "reference_summary.csv"))
+  readr::write_csv(pipeline_tbl, file.path(agg_dir, "pipeline_counts.csv"))
+  readr::write_csv(provenance_tbl, file.path(agg_dir, "provenance.csv"))
+} else {
+  abundance_tbl <- tibble()
+  reference_tbl <- tibble()
+  pipeline_tbl <- tibble()
+  provenance_tbl <- tibble()
+}
+```
+
+```{r}
+#| label: validation-tables
+#| eval: !expr identical(mode, "report")
+
+kbl(status_tbl |> mutate(elapsed_min = round(elapsed_sec / 60, 2)))
+```
+
+```{r}
+#| label: validation-gate
+#| eval: !expr identical(mode, "report")
+#| results: asis
+
+if (!all_complete) {
+  cat(
+    "\n::: {.callout-important}\n",
+    "## Incomplete assessment — refusing to treat as finished\n\n",
+    sprintf(
+      "Expected **%d** successful cell-type results; found **%d** with `status == ok`.\n\n",
+      n_expected, n_ok
+    ),
+    "Failed / missing tasks:\n\n",
+    paste(
+      sprintf(
+        "- task %s (`%s`): status=%s%s",
+        failed_tbl$task_index,
+        failed_tbl$cell_type,
+        failed_tbl$status,
+        ifelse(
+          is.na(failed_tbl$error_message) | !nzchar(failed_tbl$error_message),
+          "",
+          paste0(" — ", failed_tbl$error_message)
+        )
+      ),
+      collapse = "\n"
+    ),
+    "\n\nRe-run the failed array tasks, then re-render in `report` mode.\n",
+    ":::\n",
+    sep = ""
+  )
+  knitr::knit_exit()
+}
+
+cat(
+  "\n::: {.callout-tip}\n",
+  "## Validation passed\n\n",
+  sprintf("All **%d** array tasks completed with `status == ok`.\n", n_expected),
+  ":::\n",
+  sep = ""
+)
+```
+
+# Cluster policy and runtime
+
+Requested allocation: **10** array tasks, **4** CPUs, **80 GB**, partition **icelake**, account `saigencir003`, environment `R46_brmDE`. Initial walltime was **3 h**; after a `treg` timeout under concurrent H5AD I/O the submission script was raised to **4 h** (still within the partition `MaxTime=3-00:00:00`).
+
+Partition `icelake` advertises `MaxMemPerCPU=3541` MB. A submit-time `--test-only` check **accepted** `-c 4 --mem=80G` (same memory class as production `elastic_big_mem`), so the requested resources were permitted for this account. Observed peak RSS was ≈1.4–3.3 GB per task (`/usr/bin/time -v`), well below the 80 GB request.
+
+```{r}
+#| label: runtime-plot
+#| eval: !expr identical(mode, "report")
+
+runtime_plot_df <- status_tbl |>
+  mutate(cell_type = factor(cell_type, levels = cell_type[order(elapsed_sec)]))
+
+ggplot(runtime_plot_df, aes(x = elapsed_sec / 60, y = cell_type)) +
+  geom_col(width = 0.7, fill = "#2C7FB8") +
+  labs(
+    x = "Elapsed minutes (R wall time inside QMD compute)",
+    y = NULL,
+    title = "Per–cell-type preprocessing runtime"
+  ) +
+  theme_multipanel
+```
+
+Peak memory and CPU utilisation from Slurm accounting are attached after jobs finish (see `data/aggregate/slurm_accounting.csv` when present).
+
+```{r}
+#| label: slurm-accounting
+#| eval: !expr identical(mode, "report")
+
+acct_path <- file.path(agg_dir, "slurm_accounting.csv")
+if (file.exists(acct_path)) {
+  acct <- readr::read_csv(acct_path, show_col_types = FALSE)
+  kbl(acct)
+} else {
+  cat("Slurm accounting file not yet written; populate via `sacct` after the array completes.\n")
+}
+```
+
+# Pipeline provenance
+
+Production helpers are **sourced**, not copied: `functions/edit_covariates.R` and the abundance / reference / TMMwsp sequence from `dynamic_tar_script.R` (`pseudobulk_sample`), with the Phase 2D `.abundant` row filter before `scale_abundance`.
+
+```{r}
+#| label: provenance-table
+#| eval: !expr identical(mode, "report")
+kbl(provenance_tbl)
+```
+
+# Preprocessing counts
+
+```{r}
+#| label: pipeline-counts-table
+#| eval: !expr identical(mode, "report")
+kbl(
+  pipeline_tbl |>
+    select(
+      task_index, cell_type,
+      n_raw_profiles, n_raw_genes,
+      n_healthy, n_modelling_profiles_pre_abundance,
+      n_genes_pre_abundance, design_rank
+    ) |>
+    arrange(task_index)
+)
+```
+
+# Abundance-threshold sensitivity
+
+Gene retention across the CPM × proportion grid. Production defaults (CPM 60, proportion 0.7) are highlighted.
+
+```{r}
+#| label: abundance-heatmap
+#| eval: !expr identical(mode, "report")
+#| fig.height: 7
+
+heat_df <- abundance_tbl |>
+  mutate(
+    prop_lab = paste0("prop=", minimum_proportion),
+    cpm_lab = factor(minimum_count_per_million, levels = sort(unique(minimum_count_per_million)))
+  )
+
+ggplot(heat_df, aes(x = cpm_lab, y = cell_type, fill = n_genes_retained)) +
+  geom_tile(color = "white", linewidth = 0.2) +
+  facet_wrap(~prop_lab, nrow = 1) +
+  scale_fill_viridis_c(option = "C") +
+  labs(
+    x = "minimum_count_per_million",
+    y = NULL,
+    fill = "Genes retained",
+    title = "Abundance filter sensitivity: retained genes"
+  ) +
+  theme_multipanel +
+  theme(legend.position = "right")
+```
+
+```{r}
+#| label: abundance-production-slice
+#| eval: !expr identical(mode, "report")
+
+prod_slice <- abundance_tbl |>
+  filter(is_production) |>
+  select(
+    task_index, cell_type, n_genes_retained, n_profiles,
+    median_offset, reference_offset,
+    median_effective_library_size, reference_effective_library_size,
+    reference_to_median_el_ratio
+  ) |>
+  arrange(task_index)
+
+kbl(prod_slice, digits = 3)
+```
+
+```{r}
+#| label: abundance-retention-vs-cpm
+#| eval: !expr identical(mode, "report")
+#| fig.height: 5
+
+ggplot(
+  abundance_tbl |> filter(minimum_proportion == as.numeric(params$production_prop)),
+  aes(x = minimum_count_per_million, y = n_genes_retained, colour = cell_type)
+) +
+  geom_line(linewidth = 0.4) +
+  geom_point(size = 1.5) +
+  geom_vline(xintercept = as.numeric(params$production_cpm), linetype = 2, linewidth = 0.3) +
+  scale_x_continuous(trans = "log10") +
+  labs(
+    x = "minimum_count_per_million (log10)",
+    y = "Genes retained",
+    colour = "Cell type",
+    title = paste0("Gene retention vs CPM at production proportion = ", params$production_prop)
+  ) +
+  theme_multipanel +
+  theme(legend.position = "right")
+```
+
+# Reference-sample library-size investigation
+
+Phase 2D plasma (CPM 60 / prop 0.7) reported median offset 9.543, reference offset 13.303 — reference effective library size ≈ **43×** the median. Selection remains: closest to the **mean** of a seeded 2000-gene subset library size **before** abundance filtering.
+
+```{r}
+#| label: reference-summary-table
+#| eval: !expr identical(mode, "report")
+
+ref_view <- reference_tbl |>
+  select(
+    task_index, cell_type,
+    skewness_full, skewness_subset,
+    mean_over_median_full, mean_over_median_subset,
+    percentile_full, percentile_subset,
+    production_median_offset, production_reference_offset,
+    production_reference_to_median_el_ratio,
+    reference_sample
+  ) |>
+  arrange(desc(production_reference_to_median_el_ratio))
+
+kbl(ref_view, digits = 3)
+```
+
+```{r}
+#| label: reference-ratio-plot
+#| eval: !expr identical(mode, "report")
+
+ratio_df <- reference_tbl |>
+  mutate(cell_type = factor(cell_type, levels = cell_type[order(production_reference_to_median_el_ratio)]))
+
+ggplot(ratio_df, aes(x = production_reference_to_median_el_ratio, y = cell_type)) +
+  geom_col(width = 0.7, fill = "#D95F0E") +
+  geom_vline(xintercept = 43, linetype = 2, linewidth = 0.4) +
+  annotate(
+    "text", x = 43, y = Inf, label = "Phase 2D plasma ≈ 43×",
+    hjust = -0.05, vjust = 2, size = 2.7
+  ) +
+  labs(
+    x = "Reference / median effective library size (production CPM/prop)",
+    y = NULL,
+    title = "Reference inflation relative to median effective library size"
+  ) +
+  theme_multipanel
+```
+
+```{r}
+#| label: skewness-vs-ratio
+#| eval: !expr identical(mode, "report")
+
+p_skew <- ggplot(
+  reference_tbl,
+  aes(x = skewness_full, y = production_reference_to_median_el_ratio, label = cell_type)
+) +
+  geom_point(size = 2, colour = "#2C7FB8") +
+  labs(
+    x = "Skewness of full-gene library sizes (pre-abundance)",
+    y = "Reference / median effective library size",
+    title = "Library-size skewness vs reference inflation"
+  ) +
+  theme_multipanel
+if (requireNamespace("ggrepel", quietly = TRUE)) {
+  p_skew <- p_skew + ggrepel::geom_text_repel(size = 2.5, max.overlaps = 20)
+} else {
+  p_skew <- p_skew + geom_text(size = 2.3, vjust = -0.6, check_overlap = TRUE)
+}
+p_skew
+```
+
+```{r}
+#| label: percentile-plot
+#| eval: !expr identical(mode, "report")
+
+pct_long <- reference_tbl |>
+  select(cell_type, percentile_subset, percentile_full) |>
+  pivot_longer(-cell_type, names_to = "which", values_to = "percentile") |>
+  mutate(
+    which = recode(
+      which,
+      percentile_subset = "2000-gene subset",
+      percentile_full = "All genes"
+    )
+  )
+
+ggplot(pct_long, aes(x = percentile, y = reorder(cell_type, percentile), colour = which)) +
+  geom_point(size = 2, position = position_dodge(width = 0.4)) +
+  geom_vline(xintercept = 50, linetype = 2, linewidth = 0.3) +
+  labs(
+    x = "Reference sample percentile among library sizes",
+    y = NULL,
+    colour = NULL,
+    title = "Where the mean-closest reference sits in the library-size distribution"
+  ) +
+  theme_multipanel +
+  theme(legend.position = "top")
+```
+
+```{r}
+#| label: libsize-histograms
+#| eval: !expr identical(mode, "report")
+#| fig.height: 8
+
+hist_df <- map_dfr(ok_results, function(x) {
+  x$library_size$hist_log10_full |>
+    mutate(
+      cell_type = x$cell_type,
+      ref_log10 = log10(pmax(x$reference$reference_libsize_full, 1)),
+      mean_log10 = log10(pmax(mean(x$library_size$full), 1)),
+      median_log10 = log10(pmax(median(x$library_size$full), 1))
+    )
+})
+
+ggplot(hist_df, aes(xmin = bin_left, xmax = bin_right, ymin = 0, ymax = count)) +
+  geom_rect(fill = "#9ECAE1", colour = NA) +
+  geom_vline(aes(xintercept = ref_log10), colour = "#D94801", linewidth = 0.4) +
+  geom_vline(aes(xintercept = mean_log10), colour = "#238B45", linewidth = 0.35, linetype = 2) +
+  geom_vline(aes(xintercept = median_log10), colour = "#4A1486", linewidth = 0.35, linetype = 3) +
+  facet_wrap(~cell_type, scales = "free_y", ncol = 2) +
+  labs(
+    x = "log10(full-gene library size)",
+    y = "Profiles",
+    title = "Library-size distributions (red = reference; green dashed = mean; purple dotted = median)"
+  ) +
+  theme_multipanel
+```
+
+```{r}
+#| label: reference-interpretation
+#| eval: !expr identical(mode, "report")
+#| results: asis
+
+ratios <- reference_tbl$production_reference_to_median_el_ratio
+n_ge_10 <- sum(ratios >= 10, na.rm = TRUE)
+n_ge_20 <- sum(ratios >= 20, na.rm = TRUE)
+n_ge_40 <- sum(ratios >= 40, na.rm = TRUE)
+med_ratio <- median(ratios, na.rm = TRUE)
+max_ratio <- max(ratios, na.rm = TRUE)
+max_ct <- reference_tbl$cell_type[which.max(ratios)]
+
+cat(
+  sprintf(
+    paste0(
+      "Across the ten cell types under production abundance settings, the reference / median ",
+      "effective library size ratio has median **%.2f** (max **%.2f** in `%s`). ",
+      "Counts with ratio ≥10 / ≥20 / ≥40: **%d** / **%d** / **%d**. ",
+      "Positive library-size skewness and mean > median push the mean-closest reference ",
+      "above the median percentile; TMM effective library sizes can widen that gap further. ",
+      "Reference selection was **not** altered in this assessment.\n"
+    ),
+    med_ratio, max_ratio, max_ct, n_ge_10, n_ge_20, n_ge_40
+  )
+)
+```
+
+# Reproducibility and portability
+
+| Artefact | Role |
+|---|---|
+| `phase_02j_preprocess_abundance_reference.qmd` | Authoritative compute + report code |
+| `submit_compute_array.slurm` | Env activation, array task selection, QMD compute render |
+| `data/selected_cell_types.csv` | Ten-type manifest (seed `r params$selection_seed`) |
+| `data/by_cell_type/<storage>/result.rds` | Per-task aggregate/figure-ready results |
+| `data/aggregate/*.csv` | Cross-type tables for portable re-render |
+| `logs/` | Slurm stdout/stderr |
+
+**Full preprocessing from raw H5AD** requires: Phoenix (or equivalent) access to the v2 H5AD, `R46_brmDE` with `zellkonverter` / `tidybulk` / `SummarizedExperiment`, and `functions/edit_covariates.R` plus `config/resources/disease_data_grouped_further.csv` from the pipeline root recorded in provenance.
+
+**HTML-only re-render** on another machine: Quarto + packages used in report chunks (`dplyr`, `tidyr`, `ggplot2`, `readr`, `knitr`, `ggrepel`, `viridis`/ggplot2 viridis scales). Point `assessment_dir` at this folder; do not need the H5AD.
+
+# Session info
+
+```{r}
+#| label: session-info
+sessionInfo()
+```
