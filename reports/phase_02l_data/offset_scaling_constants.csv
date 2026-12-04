@@ -1,0 +1,11 @@
+quantity,value
+ref_off,13.302813002521022
+exp(ref_off),598877.8915764624
+log(1e6),13.815510557964274
+1e6,1000000
+median_sample_offset,9.543397663123283
+median_effective_library_size,13952.272303485803
+ref_effective_library_size,598877.8915764624
+scale_A_over_B,598877.8915764624
+scale_C_over_B,1000000
+scale_C_over_A,1.669789474725206

@@ -1,0 +1,12 @@
+item,value
+R,R version 4.6.2 (2026-10-29)
+brmDE,0.1.3
+brms,2.24.0
+cmdstanr,0.9.0
+CmdStan,2.40.0
+targets,1.12.1
+pipeline_commit,64fdcb183876
+pilot_store,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets
+random_seed,1
+n_samples,3171
+n_genes_se,11739

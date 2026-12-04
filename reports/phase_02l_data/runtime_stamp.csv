@@ -1,0 +1,7 @@
+item,value
+wall_seconds_this_knit_segment,48.5
+force_recompute,FALSE
+benchmark_rows,47565
+seed,1
+benchmark_csv,phase_02l_data/adjusted_expression_benchmark.csv
+git_commit,64fdcb183876

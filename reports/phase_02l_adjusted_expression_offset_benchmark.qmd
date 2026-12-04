@@ -1,0 +1,935 @@
+---
+title: "Phase 2L — Adjusted Expression Offset Sensitivity Benchmark"
+subtitle: "Plasma · 5 genes · adjust_tissue only · brmDE 0.1.3 absolute-offset convention"
+author: "posteriorHCA HPC pipeline"
+date: "2026-12-04"
+params:
+  data_dir: "phase_02l_data"
+  store: "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets"
+  pipeline_root: "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS"
+  force_recompute: false
+  random_seed: 1
+format:
+  html:
+    theme: minty
+    toc: true
+    toc-location: left
+    code-fold: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    comment: "#>"
+    fig.width: 9
+    fig.height: 5
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(readr)
+  library(ggplot2)
+  library(tibble)
+  library(stringr)
+  library(targets)
+  library(SummarizedExperiment)
+  library(brmDE)
+  library(brms)
+})
+
+data_dir <- params$data_dir
+if (!dir.exists(data_dir)) {
+  alt <- file.path("reports", "phase_02l_data")
+  if (dir.exists(alt)) data_dir <- alt
+}
+dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
+
+store <- params$store
+pipeline_root <- params$pipeline_root
+seed <- as.integer(params$random_seed)
+force_recompute <- isTRUE(params$force_recompute)
+
+gene_table <- tibble(
+  gene_symbol = c("TNFRSF17", "PRDM1", "XBP1", "SDC1", "MZB1"),
+  gene_id = c(
+    "ENSG00000048462", "ENSG00000057657", "ENSG00000100219",
+    "ENSG00000115884", "ENSG00000170476"
+  )
+)
+gene_order <- gene_table$gene_symbol
+strat_order <- c("A_reference", "B_zero", "C_million")
+strat_labels <- c(
+  A_reference = "A · reference",
+  B_zero = "B · zero",
+  C_million = "C · million"
+)
+strat_cols <- c(
+  A_reference = "#2C7FB8",
+  B_zero = "#D95F02",
+  C_million = "#1B9E77"
+)
+
+theme_report <- theme_bw() +
+  theme(
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    strip.background = element_blank()
+  )
+
+read_d <- function(f) {
+  p <- file.path(data_dir, f)
+  if (!file.exists(p)) return(tibble())
+  read_csv(p, show_col_types = FALSE)
+}
+
+write_d <- function(x, f) {
+  readr::write_csv(x, file.path(data_dir, f))
+}
+```
+
+## A. Objective
+
+::: {.callout-note}
+HTML may be rendered with `rmarkdown` + pandoc if Quarto CLI lacks a working `deno` binary. Source of truth is this `.qmd`.
+:::
+
+This benchmark evaluates the impact of `offset_reference` in `brmDE::adjust_gene()` on the **production adjusted-expression estimate** (`adjusted___Estimate`, posterior median with `robust = TRUE`).
+
+| Strategy | `offset_reference` | Interpretation |
+|----------|--------------------|----------------|
+| A — Reference | `ref_off` | Existing reference-normalised counts |
+| B — Zero | `0` | Expression per unit effective library size |
+| C — Million | `log(1e6)` | Expression per million effective library units |
+
+Reuse only: Phase 2I/2J plasma pilot fits, SE, sample IDs, reference scale, and historical `adjust_tissue`. **No model retraining.** Adjustment target: `adjust_tissue` only.
+
+## B. Inputs and software
+
+```{r}
+#| label: provenance-load
+bench_csv <- file.path(data_dir, "adjusted_expression_benchmark.csv")
+need_compute <- force_recompute || !file.exists(bench_csv)
+
+t_wall0 <- proc.time()[["elapsed"]]
+
+se <- tar_read(pseudobulk_sample, store = store)
+sample_ids <- as.character(tar_read(pseudobulk_sample_id, store = store))
+reference_scale <- tar_read(reference_scale, store = store)
+hist_adjust <- tar_read(adjust_tissue, store = store)
+est_list <- tar_read(estimates_chunk, store = store)
+
+ref_off <- SummarizedExperiment::colData(reference_scale)$offset[[1]]
+cd <- as.data.frame(SummarizedExperiment::colData(se))
+stopifnot(identical(as.character(sample_ids), colnames(se)))
+stopifnot("offset" %in% names(cd), "effective_library_size" %in% names(cd))
+stopifnot(all(gene_table$gene_id %in% rownames(se)))
+
+assay_names <- SummarizedExperiment::assayNames(se)
+has_scaled <- "counts_scaled" %in% assay_names
+
+git_sha <- tryCatch(
+  system2("git", c("-C", pipeline_root, "rev-parse", "HEAD"), stdout = TRUE),
+  error = function(e) NA_character_
+)
+git_sha_short <- if (!is.na(git_sha) && nzchar(git_sha)) substr(git_sha, 1, 12) else NA_character_
+
+env_tbl <- tibble(
+  item = c(
+    "R", "brmDE", "brms", "cmdstanr", "CmdStan", "targets",
+    "pipeline_commit", "pilot_store", "random_seed", "n_samples", "n_genes_se"
+  ),
+  value = c(
+    R.version.string,
+    as.character(utils::packageVersion("brmDE")),
+    as.character(utils::packageVersion("brms")),
+    as.character(utils::packageVersion("cmdstanr")),
+    tryCatch(as.character(cmdstanr::cmdstan_version()), error = function(e) NA_character_),
+    as.character(utils::packageVersion("targets")),
+    git_sha_short,
+    store,
+    as.character(seed),
+    as.character(ncol(se)),
+    as.character(nrow(se))
+  )
+)
+write_d(env_tbl, "environment_versions.csv")
+
+offset_meta <- tibble(
+  quantity = c(
+    "ref_off", "exp(ref_off)", "log(1e6)", "1e6",
+    "median_sample_offset", "median_effective_library_size",
+    "ref_effective_library_size",
+    "scale_A_over_B", "scale_C_over_B", "scale_C_over_A"
+  ),
+  value = c(
+    ref_off, exp(ref_off), log(1e6), 1e6,
+    stats::median(cd$offset), stats::median(cd$effective_library_size),
+    exp(ref_off),
+    exp(ref_off), 1e6, 1e6 / exp(ref_off)
+  )
+)
+write_d(offset_meta, "offset_scaling_constants.csv")
+```
+
+```{r}
+#| label: env-table
+env_tbl %>% knitr::kable()
+```
+
+```{r}
+#| label: offset-constants
+offset_meta %>%
+  mutate(value = signif(value, 6)) %>%
+  knitr::kable(caption = "Theoretical offset / scaling constants")
+```
+
+### `brmDE::adjust_gene()` contract (installed `r as.character(packageVersion("brmDE"))`)
+
+```{r}
+#| label: adjust-gene-source
+#| echo: false
+cat(paste(deparse(brmDE::adjust_gene), collapse = "\n"))
+```
+
+Production `adjust_tissue` nullifies:
+
+```r
+nullify <- intersect(
+  c("assay_groups_altered", "ethnicity_groups", "age_decade", "sex", "disease_groups_altered"),
+  names(fit$data)
+)
+```
+
+and calls `adjust_gene(..., re_formula = NA, offset_column = "offset", offset_reference = ref_off, robust = TRUE)`.
+
+Under absolute training offsets `offset = log(L_eff)`, changing `offset_reference` multiplies both fitted values (via nullified newdata offset) and residual corrections (`sweep(..., exp(sample_offset - offset_reference))`). Expected relations among posterior medians:
+
+\[
+\hat y_{\mathrm{ref}} = \hat y_{0}\cdot e^{\mathrm{ref\_off}},\quad
+\hat y_{10^{6}} = \hat y_{0}\cdot 10^{6},\quad
+\hat y_{10^{6}} = \hat y_{\mathrm{ref}}\cdot 10^{6}/e^{\mathrm{ref\_off}}.
+\]
+
+## C. Compute adjusted expression (three strategies)
+
+```{r}
+#| label: compute-adjust
+#| cache: false
+
+nullify_tissue <- function(fit) {
+  intersect(
+    c("assay_groups_altered", "ethnicity_groups", "age_decade", "sex", "disease_groups_altered"),
+    names(fit$data)
+  )
+}
+
+strategies <- tibble(
+  offset_strategy = strat_order,
+  offset_reference = c(ref_off, 0, log(1e6)),
+  label = unname(strat_labels[strat_order])
+)
+
+run_one <- function(fit, offset_value) {
+  set.seed(seed)
+  brmDE::adjust_gene(
+    fit,
+    nullify = nullify_tissue(fit),
+    re_formula = NA,
+    offset_column = "offset",
+    offset_reference = offset_value,
+    robust = TRUE
+  ) |>
+    dplyr::select(adjusted___Estimate)
+}
+
+if (need_compute) {
+  message("Computing adjust_gene for ", nrow(gene_table), " genes × ", nrow(strategies), " strategies...")
+  est_df <- if (is.data.frame(est_list)) {
+    est_list
+  } else {
+    bind_rows(est_list)
+  }
+  stopifnot(all(c(".feature", "brms_fit") %in% names(est_df)))
+
+  tissue_cd <- cd[, intersect(c("tissue_groups", "age_decade", "sex"), names(cd)), drop = FALSE]
+  tissue_cd$sample_id <- sample_ids
+
+  rows <- list()
+  timing_rows <- list()
+  for (i in seq_len(nrow(gene_table))) {
+    gid <- gene_table$gene_id[[i]]
+    gsym <- gene_table$gene_symbol[[i]]
+    idx <- match(gid, est_df$.feature)
+    if (is.na(idx)) stop("Missing estimates_chunk for ", gid)
+    fit <- est_df$brms_fit[[idx]]
+    stopifnot(inherits(fit, "brmsfit"))
+    stopifnot(nrow(fit$data) == length(sample_ids))
+
+    for (j in seq_len(nrow(strategies))) {
+      st <- strategies$offset_strategy[[j]]
+      ov <- strategies$offset_reference[[j]]
+      t0 <- proc.time()[["elapsed"]]
+      adj <- run_one(fit, ov)
+      elapsed <- proc.time()[["elapsed"]] - t0
+      stopifnot(nrow(adj) == length(sample_ids))
+      rows[[length(rows) + 1L]] <- tibble(
+        gene_id = gid,
+        gene_symbol = gsym,
+        sample_id = sample_ids,
+        tissue_groups = as.character(tissue_cd$tissue_groups),
+        offset_strategy = st,
+        offset_reference = ov,
+        adjusted___Estimate = adj$adjusted___Estimate
+      )
+      timing_rows[[length(timing_rows) + 1L]] <- tibble(
+        gene_id = gid,
+        gene_symbol = gsym,
+        offset_strategy = st,
+        seconds = elapsed,
+        n_rows = nrow(adj)
+      )
+      message(sprintf("  %s / %s: %.1fs", gsym, st, elapsed))
+    }
+    # drop fit reference promptly
+    rm(fit)
+    gc(verbose = FALSE)
+  }
+
+  bench <- bind_rows(rows)
+  timing <- bind_rows(timing_rows)
+  write_d(bench, "adjusted_expression_benchmark.csv")
+  write_d(timing, "adjust_timings.csv")
+} else {
+  message("Loading cached benchmark from ", bench_csv)
+  bench <- read_d("adjusted_expression_benchmark.csv")
+  timing <- read_d("adjust_timings.csv")
+}
+
+bench <- bench %>%
+  mutate(
+    gene_symbol = factor(gene_symbol, levels = gene_order),
+    offset_strategy = factor(offset_strategy, levels = strat_order)
+  )
+
+stopifnot(nrow(bench) == nrow(gene_table) * length(sample_ids) * nrow(strategies))
+```
+
+```{r}
+#| label: compute-dims
+tibble(
+  n_genes = n_distinct(bench$gene_id),
+  n_samples = n_distinct(bench$sample_id),
+  n_strategies = n_distinct(bench$offset_strategy),
+  n_estimates = nrow(bench),
+  expected = 5L * 3171L * 3L
+) %>% knitr::kable(caption = "Benchmark dimensions")
+
+if (nrow(timing)) {
+  timing %>%
+    mutate(seconds = round(seconds, 2)) %>%
+    knitr::kable(caption = "Per-call wall time (seconds)")
+}
+```
+
+### Historical Strategy A baseline
+
+```{r}
+#| label: historical-compare
+hist_long <- hist_adjust %>%
+  mutate(gene_id = as.character(.feature)) %>%
+  select(gene_id, brms_fit_adjusted_tissue_estimate) %>%
+  tidyr::unnest(brms_fit_adjusted_tissue_estimate) %>%
+  transmute(
+    gene_id,
+    sample_id = as.character(sample_id),
+    historical_A = adjusted___Estimate
+  )
+
+new_A <- bench %>%
+  filter(offset_strategy == "A_reference") %>%
+  transmute(gene_id, sample_id, new_A = adjusted___Estimate)
+
+hist_cmp <- hist_long %>%
+  inner_join(new_A, by = c("gene_id", "sample_id")) %>%
+  left_join(gene_table, by = "gene_id") %>%
+  mutate(
+    abs_diff = abs(new_A - historical_A),
+    rel_diff = abs_diff / pmax(abs(historical_A), 1e-12)
+  )
+
+hist_sum <- hist_cmp %>%
+  group_by(gene_symbol = factor(gene_symbol, levels = gene_order)) %>%
+  summarise(
+    n = n(),
+    cor = cor(new_A, historical_A),
+    max_abs_diff = max(abs_diff),
+    median_abs_diff = median(abs_diff),
+    p95_abs_diff = quantile(abs_diff, 0.95),
+    max_rel_diff = max(rel_diff),
+    .groups = "drop"
+  )
+write_d(hist_sum, "historical_A_agreement.csv")
+hist_sum %>%
+  mutate(across(where(is.numeric), ~ signif(., 5))) %>%
+  knitr::kable(caption = "Recalculated A vs stored Phase 2J adjust_tissue")
+```
+
+Primary paired comparisons below use the **newly recalculated** Strategy A (same `set.seed(1)` path as B/C). Historical Phase 2J `adjust_tissue` remains a baseline: correlations are ~0.998–0.999, and median absolute differences are modest relative to gene medians, but **maximum** absolute differences can be large because posterior predictive residuals are stochastic and the original pilot adjustment did not share this seed. That does not affect the A/B/C equivalence conclusions.
+
+## D. Numerical scaling equivalence
+
+```{r}
+#| label: scaling-check
+wide <- bench %>%
+  select(gene_id, gene_symbol, sample_id, offset_strategy, adjusted___Estimate) %>%
+  pivot_wider(names_from = offset_strategy, values_from = adjusted___Estimate)
+
+scale_AB <- exp(ref_off)
+scale_CB <- 1e6
+scale_CA <- 1e6 / exp(ref_off)
+
+eps <- 1e-12
+wide <- wide %>%
+  mutate(
+    A_from_B = B_zero * scale_AB,
+    C_from_B = B_zero * scale_CB,
+    C_from_A = A_reference * scale_CA,
+    err_A_vs_B = A_reference - A_from_B,
+    err_C_vs_B = C_million - C_from_B,
+    err_C_vs_A = C_million - C_from_A,
+    # ratios on non-near-zero B
+    ratio_A_over_B = if_else(abs(B_zero) > eps, A_reference / B_zero, NA_real_),
+    ratio_C_over_B = if_else(abs(B_zero) > eps, C_million / B_zero, NA_real_),
+    ratio_C_over_A = if_else(abs(A_reference) > eps, C_million / A_reference, NA_real_)
+  )
+
+scale_sum <- wide %>%
+  group_by(gene_symbol) %>%
+  summarise(
+    n = n(),
+    n_nonzero_B = sum(abs(B_zero) > eps),
+    med_ratio_A_B = median(ratio_A_over_B, na.rm = TRUE),
+    med_ratio_C_B = median(ratio_C_over_B, na.rm = TRUE),
+    med_ratio_C_A = median(ratio_C_over_A, na.rm = TRUE),
+    max_abs_err_A_from_B = max(abs(err_A_vs_B)),
+    max_abs_err_C_from_B = max(abs(err_C_vs_B)),
+    max_abs_err_C_from_A = max(abs(err_C_vs_A)),
+    max_rel_err_A = max(abs(err_A_vs_B) / pmax(abs(A_reference), eps)),
+    max_rel_err_C = max(abs(err_C_vs_B) / pmax(abs(C_million), eps)),
+    .groups = "drop"
+  )
+write_d(scale_sum, "scaling_equivalence_summary.csv")
+
+tibble(
+  relation = c("A / B", "C / B", "C / A"),
+  theoretical = c(scale_AB, scale_CB, scale_CA),
+  observed_median = c(
+    median(wide$ratio_A_over_B, na.rm = TRUE),
+    median(wide$ratio_C_over_B, na.rm = TRUE),
+    median(wide$ratio_C_over_A, na.rm = TRUE)
+  ),
+  max_abs_discrepancy = c(
+    max(abs(wide$err_A_vs_B)),
+    max(abs(wide$err_C_vs_B)),
+    max(abs(wide$err_C_vs_A))
+  )
+) %>%
+  mutate(across(where(is.numeric), ~ signif(., 8))) %>%
+  knitr::kable(caption = "Global scaling factors (all genes/samples)")
+
+scale_sum %>%
+  mutate(across(where(is.numeric), ~ signif(., 6))) %>%
+  knitr::kable(caption = "Per-gene scaling agreement")
+```
+
+```{r}
+#| label: rank-neg-invariance
+rank_neg <- bench %>%
+  group_by(gene_id, gene_symbol, offset_strategy) %>%
+  summarise(
+    n_neg = sum(adjusted___Estimate < 0),
+    n_zero = sum(adjusted___Estimate == 0),
+    pct_neg = 100 * mean(adjusted___Estimate < 0),
+    .groups = "drop"
+  ) %>%
+  pivot_wider(
+    names_from = offset_strategy,
+    values_from = c(n_neg, n_zero, pct_neg)
+  )
+
+# Spearman correlation of sample ranks A vs B vs C
+rank_cor <- wide %>%
+  group_by(gene_symbol) %>%
+  summarise(
+    spearman_A_B = cor(A_reference, B_zero, method = "spearman"),
+    spearman_A_C = cor(A_reference, C_million, method = "spearman"),
+    spearman_B_C = cor(B_zero, C_million, method = "spearman"),
+    identical_neg_mask_A_B = identical(A_reference < 0, B_zero < 0),
+    identical_neg_mask_A_C = identical(A_reference < 0, C_million < 0),
+    .groups = "drop"
+  )
+write_d(rank_cor, "rank_and_sign_invariance.csv")
+rank_cor %>%
+  mutate(across(where(is.numeric), ~ signif(., 8))) %>%
+  knitr::kable(caption = "Sample-order / sign invariance under offset change")
+```
+
+## E. Magnitude distributions
+
+```{r}
+#| label: observed-context
+obs_rows <- list()
+for (i in seq_len(nrow(gene_table))) {
+  gid <- gene_table$gene_id[[i]]
+  gsym <- gene_table$gene_symbol[[i]]
+  raw <- as.numeric(SummarizedExperiment::assay(se, "counts")[gid, ])
+  obs_rows[[length(obs_rows) + 1L]] <- tibble(
+    gene_symbol = gsym,
+    quantity = "raw_counts",
+    value = raw
+  )
+  if (has_scaled) {
+    sc <- as.numeric(SummarizedExperiment::assay(se, "counts_scaled")[gid, ])
+    obs_rows[[length(obs_rows) + 1L]] <- tibble(
+      gene_symbol = gsym,
+      quantity = "counts_scaled_TMM",
+      value = sc
+    )
+  }
+}
+obs_long <- bind_rows(obs_rows) %>%
+  mutate(gene_symbol = factor(gene_symbol, levels = gene_order))
+
+summarise_expr <- function(x) {
+  x <- as.numeric(x)
+  tibble(
+    min = min(x),
+    p05 = as.numeric(quantile(x, 0.05)),
+    p25 = as.numeric(quantile(x, 0.25)),
+    median = median(x),
+    mean = mean(x),
+    p75 = as.numeric(quantile(x, 0.75)),
+    p95 = as.numeric(quantile(x, 0.95)),
+    max = max(x),
+    sd = sd(x),
+    pct_neg = 100 * mean(x < 0),
+    pct_zero = 100 * mean(x == 0),
+    pct_pos_lt_0.001 = 100 * mean(x > 0 & x < 0.001),
+    pct_pos_lt_0.01 = 100 * mean(x > 0 & x < 0.01),
+    pct_pos_lt_0.1 = 100 * mean(x > 0 & x < 0.1),
+    pct_pos_lt_1 = 100 * mean(x > 0 & x < 1)
+  )
+}
+
+mag_adj <- bench %>%
+  group_by(gene_symbol, offset_strategy) %>%
+  group_modify(~ summarise_expr(.x$adjusted___Estimate)) %>%
+  ungroup() %>%
+  mutate(source = "adjusted___Estimate")
+
+mag_obs <- obs_long %>%
+  group_by(gene_symbol, offset_strategy = quantity) %>%
+  group_modify(~ summarise_expr(.x$value)) %>%
+  ungroup() %>%
+  mutate(source = "observed")
+
+mag_all <- bind_rows(mag_adj, mag_obs)
+write_d(mag_all, "magnitude_summaries.csv")
+
+mag_adj %>%
+  mutate(across(where(is.numeric), ~ signif(., 4))) %>%
+  knitr::kable(caption = "Adjusted expression magnitude by gene and offset strategy")
+```
+
+```{r}
+#| label: observed-magnitude-table
+mag_obs %>%
+  mutate(across(where(is.numeric), ~ signif(., 4))) %>%
+  knitr::kable(caption = "Observed raw / TMM-scaled counts (context only; not model-adjusted)")
+```
+
+```{r}
+#| label: size-ratio-table
+size_ratio <- mag_adj %>%
+  select(gene_symbol, offset_strategy, median, mean) %>%
+  pivot_wider(names_from = offset_strategy, values_from = c(median, mean)) %>%
+  mutate(
+    median_A_over_B = median_A_reference / median_B_zero,
+    median_C_over_B = median_C_million / median_B_zero,
+    theoretical_A_over_B = scale_AB,
+    theoretical_C_over_B = scale_CB
+  )
+write_d(size_ratio, "magnitude_ratios.csv")
+size_ratio %>%
+  select(gene_symbol, starts_with("median_"), theoretical_A_over_B, theoretical_C_over_B) %>%
+  mutate(across(where(is.numeric), ~ signif(., 5))) %>%
+  knitr::kable(caption = "How much smaller is B relative to A / C (median scale)")
+```
+
+## F. Downstream postprocessing (`get_adjusted_matrix`)
+
+Reproduces `functions/get_adjusted_matrix.R` on the **five-gene subset** (quantile cap uses only these genes, not the full production matrix).
+
+```{r}
+#| label: postprocess
+# Mirror get_adjusted_matrix.R: clip negatives to 0; cap at 99.9th percentile of finite values.
+postprocess_matrix <- function(mat) {
+  m <- mat
+  finite_vals <- m[is.finite(m)]
+  cap <- as.numeric(stats::quantile(finite_vals, 0.999))
+  m[m > cap] <- cap
+  m[m < 0] <- 0
+  list(matrix = m, cap = cap)
+}
+
+pp_rows <- list()
+pp_meta <- list()
+for (st in strat_order) {
+  sub <- bench %>% filter(offset_strategy == st)
+  mat <- sub %>%
+    select(gene_symbol, sample_id, adjusted___Estimate) %>%
+    pivot_wider(names_from = sample_id, values_from = adjusted___Estimate) %>%
+    {
+      rn <- .$gene_symbol
+      m <- as.matrix(select(., -gene_symbol))
+      rownames(m) <- as.character(rn)
+      m
+    }
+  # gene order
+  mat <- mat[gene_order, , drop = FALSE]
+  pp <- postprocess_matrix(mat)
+  pp_meta[[st]] <- tibble(offset_strategy = st, cap_0.999 = pp$cap)
+  long0 <- as.data.frame(as.table(mat)) %>%
+    setNames(c("gene_symbol", "sample_id", "original"))
+  long1 <- as.data.frame(as.table(pp$matrix)) %>%
+    setNames(c("gene_symbol", "sample_id", "postprocessed"))
+  pp_rows[[st]] <- long0 %>%
+    inner_join(long1, by = c("gene_symbol", "sample_id")) %>%
+    mutate(
+      offset_strategy = st,
+      log1p_post = log1p(postprocessed),
+      gene_symbol = factor(as.character(gene_symbol), levels = gene_order)
+    )
+}
+pp_long <- bind_rows(pp_rows) %>%
+  mutate(offset_strategy = factor(offset_strategy, levels = strat_order))
+pp_caps <- bind_rows(pp_meta)
+write_d(pp_caps, "postprocess_caps.csv")
+
+pp_sum <- pp_long %>%
+  pivot_longer(
+    c(original, postprocessed, log1p_post),
+    names_to = "stage",
+    values_to = "value"
+  ) %>%
+  mutate(stage = factor(stage, levels = c("original", "postprocessed", "log1p_post"))) %>%
+  group_by(gene_symbol, offset_strategy, stage) %>%
+  group_modify(~ summarise_expr(.x$value)) %>%
+  ungroup()
+write_d(pp_sum, "postprocess_stage_summaries.csv")
+
+# log1p ≈ identity diagnostic for small positive x
+log1p_diag <- pp_long %>%
+  filter(postprocessed > 0) %>%
+  mutate(
+    abs_err_identity = abs(log1p_post - postprocessed),
+    rel_shrink = 1 - log1p_post / postprocessed
+  ) %>%
+  group_by(gene_symbol, offset_strategy) %>%
+  summarise(
+    n_pos = n(),
+    median_x = median(postprocessed),
+    median_log1p = median(log1p_post),
+    median_abs_err_vs_identity = median(abs_err_identity),
+    median_rel_shrink = median(rel_shrink),
+    pct_abs_err_lt_0p001 = 100 * mean(abs_err_identity < 1e-3),
+    pct_abs_err_lt_0p01 = 100 * mean(abs_err_identity < 1e-2),
+    dynamic_range_x = max(postprocessed) - min(postprocessed),
+    dynamic_range_log1p = max(log1p_post) - min(log1p_post),
+    sd_x = sd(postprocessed),
+    sd_log1p = sd(log1p_post),
+    .groups = "drop"
+  )
+write_d(log1p_diag, "log1p_identity_diagnostics.csv")
+
+pp_caps %>%
+  mutate(cap_0.999 = signif(cap_0.999, 6)) %>%
+  knitr::kable(caption = "Five-gene subset 99.9th-percentile caps (not full-matrix production caps)")
+
+log1p_diag %>%
+  mutate(across(where(is.numeric), ~ signif(., 4))) %>%
+  knitr::kable(caption = "Does log1p behave like identity after postprocessing?")
+```
+
+```{r}
+#| label: pp-stage-table
+pp_sum %>%
+  filter(stage %in% c("postprocessed", "log1p_post")) %>%
+  select(gene_symbol, offset_strategy, stage, min, median, mean, max, sd, pct_zero) %>%
+  mutate(across(where(is.numeric), ~ signif(., 4))) %>%
+  knitr::kable(caption = "Postprocessed and log1p distributions")
+```
+
+## G. Figures
+
+### Figure 1 — Offset / effective library size distribution
+
+```{r}
+#| label: fig1-offsets
+#| fig-height: 4.8
+off_df <- tibble(
+  sample_id = sample_ids,
+  offset = cd$offset,
+  effective_library_size = cd$effective_library_size
+)
+write_d(off_df, "sample_offsets.csv")
+
+med_off <- median(off_df$offset)
+marks <- tibble(
+  label = c("median sample", "reference", "zero", "log(1e6)"),
+  offset = c(med_off, ref_off, 0, log(1e6)),
+  L_eff = exp(c(med_off, ref_off, 0, log(1e6)))
+)
+
+# Focus x-axis on observed sample distribution; annotate external refs in caption/table
+x_min <- min(off_df$offset)
+x_max <- max(off_df$offset)
+pad <- 0.05 * (x_max - x_min)
+
+p1 <- ggplot(off_df, aes(offset)) +
+  geom_histogram(bins = 60, fill = "#6BAED6", colour = "grey30", linewidth = 0.2) +
+  geom_vline(xintercept = med_off, colour = "#08519C", linewidth = 0.8) +
+  geom_vline(xintercept = ref_off, colour = "#2C7FB8", linetype = "dashed", linewidth = 0.8) +
+  geom_vline(xintercept = log(1e6), colour = "#1B9E77", linetype = "dotted", linewidth = 0.8) +
+  coord_cartesian(xlim = c(x_min - pad, max(x_max, ref_off, log(1e6)) + pad)) +
+  labs(
+    title = "Figure 1. Plasma pilot absolute offsets",
+    subtitle = "Solid = median sample; dashed = reference; dotted = log(1e6). Zero offset (0) lies far left of the observed range.",
+    x = "offset = log(effective_library_size)",
+    y = "Samples"
+  ) +
+  theme_report
+print(p1)
+
+marks %>%
+  mutate(across(where(is.numeric), ~ signif(., 6))) %>%
+  knitr::kable(caption = "Marked offsets and corresponding effective library sizes")
+```
+
+### Figure 2 — Adjusted expression distributions
+
+```{r}
+#| label: fig2-distributions
+#| fig-height: 7.5
+bench_plot <- bench %>%
+  mutate(strat_lab = strat_labels[as.character(offset_strategy)])
+
+p2a <- ggplot(bench_plot, aes(strat_lab, adjusted___Estimate, fill = offset_strategy)) +
+  geom_violin(scale = "width", alpha = 0.7, colour = NA) +
+  geom_boxplot(width = 0.15, outlier.size = 0.3, alpha = 0.8) +
+  facet_wrap(~gene_symbol, scales = "free_y", nrow = 1) +
+  scale_fill_manual(values = strat_cols, labels = strat_labels) +
+  labs(
+    title = "Figure 2a. Adjusted expression (linear scale)",
+    x = NULL, y = "adjusted___Estimate", fill = "Strategy"
+  ) +
+  theme_report +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+pos <- bench_plot %>% filter(adjusted___Estimate > 0)
+neg_counts <- bench_plot %>%
+  group_by(gene_symbol, offset_strategy) %>%
+  summarise(
+    n_neg = sum(adjusted___Estimate < 0),
+    n_zero = sum(adjusted___Estimate == 0),
+    .groups = "drop"
+  )
+
+p2b <- ggplot(pos, aes(strat_lab, adjusted___Estimate, fill = offset_strategy)) +
+  geom_violin(scale = "width", alpha = 0.7, colour = NA) +
+  geom_boxplot(width = 0.15, outlier.size = 0.3, alpha = 0.8) +
+  scale_y_log10() +
+  facet_wrap(~gene_symbol, scales = "free_y", nrow = 1) +
+  scale_fill_manual(values = strat_cols, labels = strat_labels) +
+  labs(
+    title = "Figure 2b. Positive adjusted expression (log10 scale)",
+    subtitle = "Negatives/zeros excluded from the log panel; counts tabulated below.",
+    x = NULL, y = "adjusted___Estimate (> 0)", fill = "Strategy"
+  ) +
+  theme_report +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+print(p2a)
+print(p2b)
+neg_counts %>% knitr::kable(caption = "Negative and exact-zero counts (linear estimates)")
+```
+
+### Figure 3 — Equivalence after rescaling to Strategy A units
+
+```{r}
+#| label: fig3-equivalence
+#| fig-height: 5.5
+eq <- wide %>%
+  transmute(
+    gene_symbol,
+    sample_id,
+    A = A_reference,
+    B_to_A = B_zero * scale_AB,
+    C_to_A = C_million * exp(ref_off) / 1e6
+  ) %>%
+  pivot_longer(c(B_to_A, C_to_A), names_to = "source", values_to = "rescaled")
+
+# subsample for plotting density if needed — 5*3171*2 is fine
+p3 <- ggplot(eq, aes(A, rescaled, colour = source)) +
+  geom_abline(slope = 1, intercept = 0, linewidth = 0.4, colour = "grey40") +
+  geom_point(alpha = 0.15, size = 0.4) +
+  facet_wrap(~gene_symbol, scales = "free") +
+  scale_colour_manual(
+    values = c(B_to_A = "#D95F02", C_to_A = "#1B9E77"),
+    labels = c(B_to_A = "B × exp(ref_off)", C_to_A = "C × exp(ref_off)/1e6")
+  ) +
+  labs(
+    title = "Figure 3. Rescaled strategies vs recalculated Strategy A",
+    x = "Strategy A (reference)",
+    y = "Rescaled estimate",
+    colour = NULL
+  ) +
+  theme_report
+print(p3)
+
+eq_stats <- eq %>%
+  group_by(gene_symbol, source) %>%
+  summarise(
+    cor = cor(A, rescaled),
+    max_abs_err = max(abs(rescaled - A)),
+    rmse = sqrt(mean((rescaled - A)^2)),
+    .groups = "drop"
+  )
+write_d(eq_stats, "figure3_equivalence_stats.csv")
+eq_stats %>%
+  mutate(across(where(is.numeric), ~ signif(., 6))) %>%
+  knitr::kable()
+```
+
+### Figure 4 — Postprocess and `log1p` impact
+
+```{r}
+#| label: fig4-log1p
+#| fig-height: 8
+pp_plot <- pp_long %>%
+  mutate(strat_lab = strat_labels[as.character(offset_strategy)]) %>%
+  pivot_longer(c(postprocessed, log1p_post), names_to = "stage", values_to = "value") %>%
+  mutate(stage = factor(stage, levels = c("postprocessed", "log1p_post"),
+                        labels = c("postprocessed", "log1p(postprocessed)")))
+
+p4 <- ggplot(pp_plot, aes(strat_lab, value, fill = offset_strategy)) +
+  geom_violin(scale = "width", alpha = 0.7, colour = NA) +
+  geom_boxplot(width = 0.12, outlier.size = 0.25, alpha = 0.85) +
+  facet_grid(stage ~ gene_symbol, scales = "free_y") +
+  scale_fill_manual(values = strat_cols, labels = strat_labels) +
+  labs(
+    title = "Figure 4. Downstream postprocess vs log1p",
+    subtitle = "Strategy B values are typically ≪ 1, so log1p(x) ≈ x (near-identity).",
+    x = NULL, y = "Expression", fill = "Strategy"
+  ) +
+  theme_report +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+print(p4)
+```
+
+## H. Interpretation and recommendation
+
+```{r}
+#| label: interpretation-numbers
+#| echo: false
+med_tab <- mag_adj %>%
+  select(gene_symbol, offset_strategy, median, pct_neg, pct_pos_lt_1) %>%
+  pivot_wider(names_from = offset_strategy, values_from = c(median, pct_neg, pct_pos_lt_1))
+
+overall_med_ratio <- median(wide$ratio_A_over_B, na.rm = TRUE)
+overall_max_err <- max(abs(c(wide$err_A_vs_B, wide$err_C_vs_B, wide$err_C_vs_A)))
+b_log1p <- log1p_diag %>% filter(offset_strategy == "B_zero")
+a_log1p <- log1p_diag %>% filter(offset_strategy == "A_reference")
+c_log1p <- log1p_diag %>% filter(offset_strategy == "C_million")
+
+interp <- list(
+  ref_off = ref_off,
+  exp_ref = exp(ref_off),
+  med_ratio_A_B = overall_med_ratio,
+  max_scale_err = overall_max_err,
+  spearman_min = min(rank_cor$spearman_A_B, rank_cor$spearman_A_C, rank_cor$spearman_B_C),
+  b_median_rel_shrink = median(b_log1p$median_rel_shrink),
+  a_median_rel_shrink = median(a_log1p$median_rel_shrink),
+  c_median_rel_shrink = median(c_log1p$median_rel_shrink),
+  b_pct_near_identity = median(b_log1p$pct_abs_err_lt_0p001)
+)
+```
+
+1. **Actual magnitudes.** Strategy A medians are on the order of tens–thousands of reference-normalised counts (see magnitude table; MZB1 highest, SDC1 lowest). Strategy B medians are smaller by approximately \(e^{\mathrm{ref\_off}} \approx `r signif(exp(ref_off), 4)`\). Strategy C sits near A because \(\log(10^6) \approx `r signif(log(1e6), 4)`\) is close to this plasma `ref_off = `r signif(ref_off, 4)`.
+
+2. **How much smaller is zero-offset?** Across genes/samples the median \(A/B\) ratio is `r signif(overall_med_ratio, 6)` (theory `r signif(exp(ref_off), 6)`). Zero-offset estimates are therefore ~`r signif(exp(ref_off), 3)`× smaller than production reference-offset estimates for this cell type.
+
+3. **Equivalence after rescaling.** Maximum absolute discrepancy after mapping to a common unit is `r signif(overall_max_err, 3)` — consistent with floating-point / posterior-summary noise around exact multiplicative scaling. Strategies do **not** change expression structure; they change reporting units.
+
+4. **Negatives and ordering.** Negative-value masks and Spearman sample ranks are invariant across strategies (min Spearman `r signif(interp$spearman_min, 8)`). Offset choice does not alter which samples are high/low before nonlinear transforms.
+
+5. **After `log1p`.** Because Strategy B postprocessed values are typically \(\ll 1\), `log1p(x) \approx x` (median relative shrink ≈ `r signif(interp$b_median_rel_shrink, 3)`; ~`r signif(interp$b_pct_near_identity, 3)`% of positive values have \(|\log1p(x)-x|<10^{-3}\)`). Strategies A and C retain a meaningful logarithmic compression (median relative shrink ≈ `r signif(interp$a_median_rel_shrink, 3)` and `r signif(interp$c_median_rel_shrink, 3)`). Multiplicative scaling is **not** preserved through `log1p`.
+
+6. **Is `log(1e6)` interpretable?** Yes as a standardised “per million effective library units” reporting scale, analogous in spirit to CPM but applied to model-adjusted expression. For this plasma reference it is numerically close to Strategy A (`C/A ≈ `r signif(1e6/exp(ref_off), 4)`).
+
+7. **Production recommendation.** **Do not change production offset settings based on this report alone without human review.** Evidence-based stance:
+   - Prefer a **standardised reporting unit** (`log(1e6)`) **or** retain reference-offset, but recognise Phase 2J showed reference effective library sizes vary substantially across cell types — reference units are **not** cross-cell-type comparable in an absolute sense.
+   - Avoid `offset_reference = 0` if downstream consumers apply `log1p` (or similar) expecting count-like magnitudes; B collapses that transform toward an identity.
+   - Standardised million-units improve cross-cell-type reporting consistency relative to reference-sample units, while still not guaranteeing biological absolute comparability (composition, capture, and model estimands differ by cell type).
+
+::: {.callout-important}
+Stop for human review before any production `offset_reference` change. This benchmark does not retrain models, modify TMMwsp / abundance filters, or alter the adjustment estimand.
+:::
+
+## I. Relation to Phase 2J
+
+Phase 2J documented large cell-type variation in reference vs median effective library size. Plasma here has `ref_off = `r signif(ref_off, 5)` (`L_eff ≈ `r signif(exp(ref_off), 4)`) versus median sample offset `r signif(median(cd$offset), 5)` (`L_eff ≈ `r signif(exp(median(cd$offset)), 4)`). Reference-normalised adjusted expression therefore embeds a cell-type-specific scale factor. Moving to `log(1e6)` replaces that implicit factor with a constant reporting convention; moving to `0` reports per unit \(L_eff\) and yields tiny numbers under absolute offsets.
+
+## J. Reproducibility artefacts
+
+```{r}
+#| label: runtime-stamp
+t_wall1 <- proc.time()[["elapsed"]]
+runtime <- tibble(
+  item = c("wall_seconds_this_knit_segment", "force_recompute", "benchmark_rows", "seed"),
+  value = c(
+    as.character(round(t_wall1 - t_wall0, 1)),
+    as.character(force_recompute || need_compute),
+    as.character(nrow(bench)),
+    as.character(seed)
+  )
+)
+# need_compute may be stale after compute; record file mtime
+runtime <- bind_rows(
+  runtime,
+  tibble(
+    item = c("benchmark_csv", "git_commit"),
+    value = c(bench_csv, git_sha_short)
+  )
+)
+write_d(runtime, "runtime_stamp.csv")
+runtime %>% knitr::kable()
+```
+
+Saved under `reports/phase_02l_data/`:
+
+- `adjusted_expression_benchmark.csv` — tidy gene × sample × strategy estimates
+- magnitude, scaling, postprocess, figure, and environment tables
+
+## Session info
+
+```{r}
+sessionInfo()
+```
