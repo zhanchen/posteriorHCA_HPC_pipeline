@@ -6,12 +6,12 @@
   "mode": "full",
   "skip_md5": false,
   "overall_status": "PASS",
-  "timestamp": "2026-12-04T11:39:36+1030",
+  "timestamp": "2026-12-04T11:43:49+1030",
   "host": "p2-log-2",
   "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-  "pipeline_commit": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6",
+  "pipeline_commit": "1df602096e7cd3f1ff9539fb8e189f5533082d2d",
   "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
-  "config_fingerprint": "ee31975fd7962394253acb599bc81b7290ccacce494dbd96baf28e0234d6b34d",
+  "config_fingerprint": "9b5db70366f9b558195da05785bd56dbe0a5142c3143b6fa29db08f5b56ad145",
   "scheduler": {
     "type": "slurm",
     "account": "saigencir003",
@@ -99,7 +99,7 @@
     {
       "check": "pipeline_commit",
       "status": "PASS",
-      "detail": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6",
+      "detail": "1df602096e7cd3f1ff9539fb8e189f5533082d2d",
       "mandatory": true
     },
     {
@@ -195,7 +195,7 @@
     {
       "check": "input_dataset",
       "status": "PASS",
-      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-04 11:25:12.532878",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-04 11:36:09.483564",
       "mandatory": true
     },
     {
@@ -207,7 +207,7 @@
     {
       "check": "input_md5",
       "status": "PASS",
-      "detail": "0dbe1598934f8f0e8ad37aab7530908a (cache)",
+      "detail": "0dbe1598934f8f0e8ad37aab7530908a (compute smoke cache)",
       "mandatory": true
     },
     {
@@ -279,13 +279,13 @@
     {
       "check": "scheduler_account_live",
       "status": "PASS",
-      "detail": "job=17195409 account=saigencir003 partition=",
+      "detail": "job=17195542 account=saigencir003 partition=",
       "mandatory": true
     },
     {
       "check": "master_worker_env",
       "status": "PASS",
-      "detail": "job=17195410 cmdstan=SMOKE_CMDSTAN_OK crew=SMOKE_CREW_SLURM_OK input=SMOKE_INPUT_OK",
+      "detail": "reused smoke evidence <24h: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_smoke_evidence.json",
       "mandatory": true
     },
     {
@@ -315,7 +315,7 @@
     {
       "check": "registry_read",
       "status": "PASS",
-      "detail": "6ad5835e26496c9720dcd61c09aaa4306c420943\tHEAD",
+      "detail": "08febdbaf47c85cf8cc53406541e062db6db938c\tHEAD",
       "mandatory": true
     },
     {
