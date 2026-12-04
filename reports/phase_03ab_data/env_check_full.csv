@@ -6,7 +6,7 @@
 "activation_script","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh",TRUE
 "registry_config","PASS","url=git@github.com:zhanchen/posteriorHCA_registry.git branch=main campaign=test",TRUE
 "input_manifest","PASS","id=hca2024_2025_pseudobulk_se_v2 version=v2",TRUE
-"pipeline_commit","PASS","1df602096e7cd3f1ff9539fb8e189f5533082d2d",TRUE
+"pipeline_commit","PASS","a56edfe185f558e22bdbc660134b5cc43598256a",TRUE
 "R_version","PASS","4.6.2",TRUE
 "r_lib_isolation","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE | /home/a1237163/miniconda3/envs/R46_brmDE/lib/R/library",TRUE
 "pkg_brms","PASS","installed=2.24.0 expected=2.24.0",TRUE
@@ -30,17 +30,17 @@
 "output_writable","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A",TRUE
 "tmpdir_writable","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46",TRUE
 "v1_isolation","PASS","output isolated from V1 roots",FALSE
-"disk_df","PASS","Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  286T  86% /scratchdata1",FALSE
+"disk_df","PASS","Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  284T  86% /scratchdata1",FALSE
 "quota","WARNING","quota not parsed (inspect site tools manually)",FALSE
 "scheduler_bins","PASS","sbatch/squeue/scancel/sinfo",TRUE
 "scheduler_account","PASS","saigencir003",FALSE
 "squeue_probe","PASS","0 lines",FALSE
 "sinfo_smoke","PASS","batch || sacgf || dm",TRUE
-"scheduler_account_live","PASS","job=17195542 account=saigencir003 partition=",TRUE
+"scheduler_account_live","PASS","job=17212321 account=saigencir003 partition=",TRUE
 "master_worker_env","PASS","reused smoke evidence <24h: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_smoke_evidence.json",TRUE
 "crew_listen_host","PASS","helper present",FALSE
 "git_install","PASS","git version 2.56.1",TRUE
 "github_ssh_auth","PASS","SSH auth ok (credentials not printed)",TRUE
-"pipeline_read","PASS","59d6c5b262250b607ee03bc0834b6d2d67de5bc6	HEAD",TRUE
-"registry_read","PASS","08febdbaf47c85cf8cc53406541e062db6db938c	HEAD",TRUE
+"pipeline_read","PASS","a56edfe185f558e22bdbc660134b5cc43598256a	HEAD",TRUE
+"registry_read","PASS","0611cc8fccec9acb25048fdec2a10b241db25d95	HEAD",TRUE
 "registry_write","PASS","commit+push to campaigns/test/env_write_probes.txt",TRUE

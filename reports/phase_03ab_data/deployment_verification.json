@@ -6,12 +6,12 @@
   "mode": "full",
   "skip_md5": false,
   "overall_status": "PASS",
-  "timestamp": "2026-12-04T11:43:49+1030",
+  "timestamp": "2026-12-04T22:46:24+1030",
   "host": "p2-log-2",
   "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-  "pipeline_commit": "1df602096e7cd3f1ff9539fb8e189f5533082d2d",
+  "pipeline_commit": "a56edfe185f558e22bdbc660134b5cc43598256a",
   "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
-  "config_fingerprint": "9b5db70366f9b558195da05785bd56dbe0a5142c3143b6fa29db08f5b56ad145",
+  "config_fingerprint": "52ca99c15391432b60ebbd6357f2ae6f27650f8243534483b01e07aa6d94ce33",
   "scheduler": {
     "type": "slurm",
     "account": "saigencir003",
@@ -99,7 +99,7 @@
     {
       "check": "pipeline_commit",
       "status": "PASS",
-      "detail": "1df602096e7cd3f1ff9539fb8e189f5533082d2d",
+      "detail": "a56edfe185f558e22bdbc660134b5cc43598256a",
       "mandatory": true
     },
     {
@@ -243,7 +243,7 @@
     {
       "check": "disk_df",
       "status": "PASS",
-      "detail": "Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  286T  86% /scratchdata1",
+      "detail": "Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  284T  86% /scratchdata1",
       "mandatory": false
     },
     {
@@ -279,7 +279,7 @@
     {
       "check": "scheduler_account_live",
       "status": "PASS",
-      "detail": "job=17195542 account=saigencir003 partition=",
+      "detail": "job=17212321 account=saigencir003 partition=",
       "mandatory": true
     },
     {
@@ -309,13 +309,13 @@
     {
       "check": "pipeline_read",
       "status": "PASS",
-      "detail": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6\tHEAD",
+      "detail": "a56edfe185f558e22bdbc660134b5cc43598256a\tHEAD",
       "mandatory": true
     },
     {
       "check": "registry_read",
       "status": "PASS",
-      "detail": "08febdbaf47c85cf8cc53406541e062db6db938c\tHEAD",
+      "detail": "0611cc8fccec9acb25048fdec2a10b241db25d95\tHEAD",
       "mandatory": true
     },
     {
