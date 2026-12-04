@@ -6,10 +6,10 @@
   "mode": "full",
   "skip_md5": false,
   "overall_status": "PASS",
-  "timestamp": "2026-12-04T22:54:52+1030",
+  "timestamp": "2026-12-04T22:58:35+1030",
   "host": "p2-log-2",
   "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-  "pipeline_commit": "153a0e1497520e4be87129d24c9fd82e2fab6cd3",
+  "pipeline_commit": "e0aab9d0ee1bc462421f511b391d081cfb730f1a",
   "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
   "config_fingerprint": "88586f2ee1030e01e20f377fe2cb83c16bb1c7b057bbef797417c91eaa0a8a07",
   "scheduler": {
@@ -99,7 +99,7 @@
     {
       "check": "pipeline_commit",
       "status": "PASS",
-      "detail": "153a0e1497520e4be87129d24c9fd82e2fab6cd3",
+      "detail": "e0aab9d0ee1bc462421f511b391d081cfb730f1a",
       "mandatory": true
     },
     {
@@ -279,7 +279,7 @@
     {
       "check": "scheduler_account_live",
       "status": "PASS",
-      "detail": "job=17212564 account=saigencir003 partition=",
+      "detail": "job=17212754 account=saigencir003 partition=",
       "mandatory": true
     },
     {
@@ -309,13 +309,13 @@
     {
       "check": "pipeline_read",
       "status": "PASS",
-      "detail": "9fb2e558f16def6ab6a1eb3d72f530c92ec563d2\tHEAD",
+      "detail": "e0aab9d0ee1bc462421f511b391d081cfb730f1a\tHEAD",
       "mandatory": true
     },
     {
       "check": "registry_read",
       "status": "PASS",
-      "detail": "2119248ed2aa317a69290be89b614d460f7e6ec5\tHEAD",
+      "detail": "c94a91fb475602b6501c3b0503d6566ff2e09965\tHEAD",
       "mandatory": true
     },
     {

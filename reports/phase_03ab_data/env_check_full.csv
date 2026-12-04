@@ -6,7 +6,7 @@
 "activation_script","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh",TRUE
 "registry_config","PASS","url=git@github.com:zhanchen/posteriorHCA_registry.git branch=main campaign=test",TRUE
 "input_manifest","PASS","id=hca2024_2025_pseudobulk_se_v2 version=v2",TRUE
-"pipeline_commit","PASS","153a0e1497520e4be87129d24c9fd82e2fab6cd3",TRUE
+"pipeline_commit","PASS","e0aab9d0ee1bc462421f511b391d081cfb730f1a",TRUE
 "R_version","PASS","4.6.2",TRUE
 "r_lib_isolation","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE | /home/a1237163/miniconda3/envs/R46_brmDE/lib/R/library",TRUE
 "pkg_brms","PASS","installed=2.24.0 expected=2.24.0",TRUE
@@ -36,11 +36,11 @@
 "scheduler_account","PASS","saigencir003",FALSE
 "squeue_probe","PASS","0 lines",FALSE
 "sinfo_smoke","PASS","batch || sacgf || dm",TRUE
-"scheduler_account_live","PASS","job=17212564 account=saigencir003 partition=",TRUE
+"scheduler_account_live","PASS","job=17212754 account=saigencir003 partition=",TRUE
 "master_worker_env","PASS","reused smoke evidence <24h: /scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_smoke_evidence.json",TRUE
 "crew_listen_host","PASS","helper present",FALSE
 "git_install","PASS","git version 2.56.1",TRUE
 "github_ssh_auth","PASS","SSH auth ok (credentials not printed)",TRUE
-"pipeline_read","PASS","9fb2e558f16def6ab6a1eb3d72f530c92ec563d2	HEAD",TRUE
-"registry_read","PASS","2119248ed2aa317a69290be89b614d460f7e6ec5	HEAD",TRUE
+"pipeline_read","PASS","e0aab9d0ee1bc462421f511b391d081cfb730f1a	HEAD",TRUE
+"registry_read","PASS","c94a91fb475602b6501c3b0503d6566ff2e09965	HEAD",TRUE
 "registry_write","PASS","commit+push to campaigns/test/env_write_probes.txt",TRUE

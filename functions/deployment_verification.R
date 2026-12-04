@@ -208,40 +208,35 @@ verification_is_valid <- function(ver, cfg, dataset_manifest, pipeline_commit,
   art_commit <- as.character(ver$pipeline_commit %||% "")
   if (nzchar(art_commit) && nzchar(as.character(pipeline_commit %||% "")) &&
       !identical(art_commit, as.character(pipeline_commit))) {
+    root <- tryCatch(
+      normalizePath(file.path(dirname(cfg$config_path), ".."), winslash = "/", mustWork = FALSE),
+      error = function(e) getwd()
+    )
     diff_files <- tryCatch(
       system2(
         "git",
-        c("-C", dirname(cfg$config_path %||% "."), "diff", "--name-only",
+        c("-C", root, "diff", "--name-only",
           paste0(art_commit, "..", pipeline_commit)),
         stdout = TRUE, stderr = FALSE
       ),
-      error = function(e) NA_character_
+      error = function(e) character()
     )
-    # Fallback: compare from pipeline_root
-    if (length(diff_files) == 1L && is.na(diff_files)) {
-      diff_files <- tryCatch(
-        system2(
-          "git",
-          c("diff", "--name-only", paste0(art_commit, "..", pipeline_commit)),
-          stdout = TRUE, stderr = FALSE
-        ),
-        error = function(e) character()
-      )
-    }
-    codeish <- diff_files[
-      !grepl(
-        "^(reports/|\\.tmp/|.*deployment_verification.*|.*env_check.*|.*phase3b2_.*\\.csv$)",
-        diff_files
-      )
-    ]
-    if (length(diff_files) && !length(codeish)) {
-      # Documentation / validation-report-only drift is acceptable
-    } else {
+    # Only ignore validation-report / copied evidence paths — never runtime R/YAML.
+    ignored <- grepl(
+      "^(reports/|\\.tmp/)",
+      diff_files
+    ) | grepl(
+      "(^|/)(deployment_verification\\.json|phase3a_env_check\\.csv|env_check.*\\.csv|phase3b2_.*\\.csv)$",
+      diff_files
+    )
+    codeish <- diff_files[!ignored & nzchar(diff_files)]
+    if (!length(diff_files) || length(codeish)) {
       return(list(
         ok = FALSE,
         reason = sprintf(
-          "pipeline commit changed (verified=%s current=%s); re-run check_environment --full",
-          art_commit, pipeline_commit
+          "pipeline commit changed (verified=%s current=%s); re-run check_environment --full%s",
+          art_commit, pipeline_commit,
+          if (length(codeish)) paste0(" [", paste(head(codeish, 5), collapse = ", "), "]") else ""
         )
       ))
     }
