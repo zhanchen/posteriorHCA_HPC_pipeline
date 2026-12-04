@@ -36,7 +36,8 @@ config_fingerprint <- function(cfg, dataset_manifest, pipeline_commit,
     expected_md5 = dataset_manifest$md5 %||% NA_character_,
     input_size = if (!is.null(fi)) as.numeric(fi$size) else NA_real_,
     input_mtime = if (!is.null(fi)) as.character(fi$mtime) else NA_character_,
-    pipeline_commit = pipeline_commit %||% NA_character_,
+    # pipeline_commit is recorded on the artefact and checked separately so
+    # report-only follow-up commits do not invalidate a valid --full result.
     config_path = cfg$config_path,
     registry_url = registry$url %||% NA_character_,
     registry_branch = registry$branch %||% NA_character_,
