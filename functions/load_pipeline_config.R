@@ -65,11 +65,28 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
   if (!grepl("^/", ds_manifest) && !grepl("^[A-Za-z]:", ds_manifest)) {
     ds_manifest <- file.path(pipeline_root, ds_manifest)
   }
-  act <- raw$environment$activation %||% NA_character_
+
+  # Merge shared site environment defaults (avoids duplicating blocks in pilots).
+  env_raw <- raw$environment %||% list()
+  site_name <- raw$site %||% NA_character_
+  if (identical(as.character(site_name), "phoenix")) {
+    def_path <- file.path(pipeline_root, "config", "environment_phoenix.yml")
+    if (file.exists(def_path)) {
+      def <- yaml::read_yaml(def_path)
+      for (nm in names(def)) {
+        if (is.null(env_raw[[nm]]) ||
+            (is.character(env_raw[[nm]]) && !nzchar(env_raw[[nm]]))) {
+          env_raw[[nm]] <- def[[nm]]
+        }
+      }
+    }
+  }
+
+  act <- env_raw$activation %||% NA_character_
   if (!is.na(act) && !grepl("^/", act) && !grepl("^[A-Za-z]:", act)) {
     act <- file.path(pipeline_root, act)
   }
-  renviron <- raw$environment$renviron %||% NA_character_
+  renviron <- env_raw$renviron %||% NA_character_
   if (!is.na(renviron) && !grepl("^/", renviron) && !grepl("^[A-Za-z]:", renviron)) {
     renviron <- file.path(pipeline_root, renviron)
   }
@@ -91,16 +108,30 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
     store_name = raw$targets$store_name %||% "_targets",
     use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
     environment = list(
-      type = raw$environment$type %||% NA_character_,
-      name = raw$environment$name %||% NA_character_,
+      type = env_raw$type %||% NA_character_,
+      name = env_raw$name %||% NA_character_,
       activation = act,
-      inheritance = raw$environment$inheritance %||% "export_all",
+      inheritance = env_raw$inheritance %||% "export_all",
       renviron = renviron,
-      r_libs = raw$environment$r_libs %||% NA_character_,
-      cmdstan = raw$environment$cmdstan %||% NA_character_
+      r_libs = env_raw$r_libs %||% NA_character_,
+      cmdstan = env_raw$cmdstan %||% NA_character_
     ),
-    slurm_account = raw$slurm$account %||% NA_character_,
-    slurm_partition = raw$slurm$partition %||% NA_character_,
+    slurm_account = {
+      a <- raw$slurm$account
+      if (is.null(a) || (length(a) == 1L && is.na(a))) {
+        sl <- script_lines %||% ""
+        m <- regmatches(sl, regexpr("(?m)^\\s*#SBATCH\\s+(-A|--account=)\\s*(\\S+)", sl, perl = TRUE))
+        if (length(m) && nzchar(m)) sub(".*\\s", "", m) else NA_character_
+      } else as.character(a)
+    },
+    slurm_partition = {
+      p <- raw$slurm$partition
+      if (is.null(p) || (length(p) == 1L && is.na(p))) {
+        sl <- script_lines %||% ""
+        m <- regmatches(sl, regexpr("(?m)^\\s*#SBATCH\\s+(-p|--partition=)\\s*(\\S+)", sl, perl = TRUE))
+        if (length(m) && nzchar(m)) sub(".*\\s", "", m) else NA_character_
+      } else as.character(p)
+    },
     slurm_script_lines = script_lines,
     verification_result_path = ver_path,
     checksum_cache_path = checksum_cache,

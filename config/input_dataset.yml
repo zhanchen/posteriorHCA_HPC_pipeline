@@ -24,14 +24,18 @@ provenance:
   verified_at: "2026-12-04T10:53:08+10:30"
   verified_by: "md5sum on Phoenix icelake (Slurm 17195078)"
 
+# Columns that must exist in the raw H5AD obs (pre–edit_covariates).
+# age_bin / age_decade are derived from age_days inside edit_covariates().
 required_obs_columns:
   - cell_type_unified_ensemble
   - sample_id
   - donor_id
   - dataset_id
   - sex
-  - age_bin
+  - age_days
+  - tissue
 
 notes:
   - MD5 mismatch is a critical FAIL for deployment verification.
   - Cached checksum evidence may be reused only when path, size and mtime match.
+  - age_bin is derived at preprocess time; do not require it in the raw H5AD.

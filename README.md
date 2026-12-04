@@ -1,57 +1,173 @@
-# posteriorHCA HPC pipeline (Phase 3B.1)
+# posteriorHCA HPC pipeline
 
-Targets-based gene-expression modelling for posteriorHCA with
-[`brmDE`](https://github.com/stemangiola/brmDE) (`492fc89`) and the agreed
-tissue fixed-effects ZINB specification.
+Gene-level Bayesian modelling of healthy Human Cell Atlas (HCA) pseudobulk
+expression across tissues, ages and sexes, using
+[`brmDE`](https://github.com/stemangiola/brmDE) and the
+[targets](https://books.ropensci.org/targets/) / [crew](https://wlandau.github.io/crew/)
+framework on shared HPC systems.
 
-**Phase 2G** completes controller/config simplification, dual reference-SE
-storage, legacy adjustment safeguards, and restores five independent
-downstream targets (no standalone `model_diagnostics`). See
-`reports/phase_02g_final_code_review.md`.
+This README is the entry point for researchers and developers deploying or
+running the pipeline. Historical phase notes live under `reports/`.
 
-Reviewed baselines: Phase 2F `f710a25` · original production `27f34fc`.
+## Deploy on a new HPC (start here)
 
-## Layout
+| Path | Audience |
+|------|----------|
+| **[docs/deployment.md](docs/deployment.md)** | Manual, step-by-step deployment |
+| **[docs/prompts/deploy_unfamiliar_hpc.md](docs/prompts/deploy_unfamiliar_hpc.md)** | Reusable prompt for an AI agent assisting deployment |
+
+Phoenix is the validated reference site. Pawsey/Gadi templates exist but are
+**not** validated in this phase. PBS is **not** supported.
+
+---
+
+## 1. Project overview
+
+| | |
+|--|--|
+| **Purpose** | Fit per–cell-type ZINB models with tissue fixed effects and age/sex interactions; produce five downstream inference targets |
+| **Input** | Canonical H5AD identified in [`config/input_dataset.yml`](config/input_dataset.yml) (Ensembl gene IDs; required `obs` columns listed there) |
+| **Outputs** | Per–cell-type `targets` stores under the site `output.root`, plus five independent downstream result objects |
+| **Coordination** | Private GitHub **task registry** (cell-type claims only; no gene-level registry updates) |
+
+Collaborators obtain the canonical H5AD and private registry access from the
+project maintainers (paths and checksums are documented in
+`config/input_dataset.yml` and `config/registry.yml`). There is no public
+download URL for the input dataset.
+
+## 2. Architecture
 
 ```text
-TAR_SCRIPTS/
-├── batch_run.R                 # CLI driver (non-zero exit on cell-type failure)
-├── dynamic_tar_script.R        # per–cell-type _targets.R + graph (brmDE fits)
-├── config/
-│   ├── phoenix.yml             # v2 H5AD + NEW_CELL_TYPE_V2A campaign
-│   ├── phoenix_pilot_2d.yml    # bounded plasma pilot (authorised runs only)
-│   ├── pawsey.yml              # Setonix template
-│   └── cell_type_manifest.csv  # 34 published types retained
-├── functions/
-│   ├── contrast_utils.R        # contrasts + sample alignment
-│   ├── load_pipeline_config.R  # thin YAML loader
-│   ├── fit_to_age_monotonic_changes.R
-│   ├── fit_to_sex_differ_at_decades.R
-│   └── …                       # covariates, watchdog, helpers
-├── docs/
-│   ├── input_contract.md
-│   └── environment/            # requirements, phoenix, pawsey, package_versions
-└── reports/
-    └── phase_02*.md
+Control plane (login / workflow node, GitHub egress)
+  check_environment.R --full
+  distributed_run.R          claim → sbatch → monitor → sync registry
+        │
+        ▼
+Compute (Slurm, offline — no GitHub)
+  activate site environment
+  phase3b_dummy_compute / batch_run + targets + crew workers
+  local _targets store (gene progress stays local)
 ```
 
-## Quick start (Phoenix) — preflight / static only until authorised
+- **Registry:** `git@github.com:zhanchen/posteriorHCA_registry.git` (private).
+- **Fast-forward Git pushes** serialise cell-type claims across sites.
+- **Scientific settings** (formula, priors, MCMC) live only in
+  `dynamic_tar_script.R` — not in YAML.
+
+## 3. Prerequisites
+
+- Shared filesystem for pipeline clone, input H5AD, outputs and TMPDIR
+- Scheduler: **Slurm** (account + partition known). PBS/other: unsupported
+- Software stack matching [`docs/environment/requirements.md`](docs/environment/requirements.md)
+  (R ≥ 4.6, brmDE `0.1.3` @ `492fc89…`, CmdStan 2.40.0, …)
+- Control-plane SSH access to GitHub (pipeline read; registry read/write)
+- Canonical input copy whose MD5 matches `config/input_dataset.yml`
+
+Phoenix: use `scripts/env/activate_R46_phoenix.sh` (Conda env `R46_brmDE`).
+Do **not** use legacy `use_R_env` for this pipeline.
+
+## 4. Quick start
 
 ```bash
-cd /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
-source scripts/env/activate_R46_phoenix.sh
+git clone git@github.com:zhanchen/posteriorHCA_HPC_pipeline.git
+cd posteriorHCA_HPC_pipeline
 
-# Preflight: write targets script, inspect graph (no sampling)
-Rscript batch_run.R --config config/phoenix.yml --cell-type plasma --preflight
+# Site-specific: activate the provisioned environment
+source scripts/env/activate_R46_phoenix.sh   # Phoenix reference
 
-# After explicit authorisation — single cell type on a compute node
-Rscript batch_run.R --config config/phoenix.yml --cell-type plasma
+# Lightweight checks (no large MD5 / no smoke jobs)
+Rscript --vanilla scripts/check_environment.R --config config/<site>.yml
+
+# Full deployment verification (control plane; orchestrates compute smokes)
+Rscript --vanilla scripts/check_environment.R --config config/<site>.yml --full
+
+# Single cell type (compute node; after verification)
+Rscript batch_run.R --config config/<site>.yml --cell-type plasma --preflight
 ```
 
-Cell-type names may be raw labels (`cd4 th1/th17 em`) or storage forms
-(`cd4.th1.th17.em`).
+## 5. Deploy on a new HPC
 
-## Model (locked scientific settings in `dynamic_tar_script.R`)
+Follow **[docs/deployment.md](docs/deployment.md)**. For agent-assisted work,
+use **[docs/prompts/deploy_unfamiliar_hpc.md](docs/prompts/deploy_unfamiliar_hpc.md)**.
+
+Site-specific absolute paths belong in `config/<site>.yml` and
+`docs/environment/<site>.md` — not in generic instructions.
+
+## 6. Configuration reference
+
+| File | Role |
+|------|------|
+| `config/registry.yml` | Shared registry URL, branch, default campaign |
+| `config/input_dataset.yml` | Canonical dataset id, MD5, required `obs` columns |
+| `config/environment_phoenix.yml` | Shared Phoenix env defaults (merged into pilots) |
+| `config/<site>.yml` | Paths, scheduler, activation, verification artefact paths, optional controller overrides |
+| `dynamic_tar_script.R` | Scientific model + production controller defaults |
+
+Pilots omit duplicated `environment:` blocks; `load_pipeline_config()` merges
+`config/environment_<site>.yml` when `site:` matches.
+
+## 7. Environment verification
+
+```bash
+source <site-activation>
+Rscript --vanilla scripts/check_environment.R --config config/<site>.yml --full
+```
+
+| Status | Meaning |
+|--------|---------|
+| **PASS** | Check succeeded |
+| **FAIL** | Blocking failure — do not start distributed execution |
+| **WARNING** | Non-blocking concern; still inspect |
+| **NOT_TESTED** | Not run; in `--full`, mandatory NOT_TESTED counts as failure |
+
+`--full` orchestrates a lightweight Slurm probe (account/partition) and a
+compute-node smoke (MD5, H5AD metadata, CmdStan sample, crew worker). It does
+**not** contact GitHub from compute jobs. `--skip-md5` is incompatible with a
+valid full PASS.
+
+Artefact: site `verification.result_path` (JSON). Historical HTML under
+`reports/` is **not** a deployment gate.
+
+## 8. Running the pipeline
+
+**Standalone cell type** (scientific targets store):
+
+```bash
+Rscript batch_run.R --config config/<site>.yml --cell-type <name>
+```
+
+**Distributed dummy testing** (registry + offline Slurm; no production fits):
+
+```bash
+# After a PASS --full artefact; unique campaign recommended for tests
+export POSTERIOR_HCA_CAMPAIGN=test_$(date +%Y%m%d%H%M%S)
+# Campaign reset requires explicit authorisation — see docs/deployment.md
+Rscript distributed_run.R --site-config config/<site>.yml --site <unique_label> --once
+```
+
+Scientific multi-site batch execution is deferred to **Phase 3D**.
+
+## 9. Monitoring and recovery
+
+- Registry: clone and inspect `campaigns/<id>/tasks.csv` (status, site, claim_id, job_id)
+- Local claim state: site `registry.state_root` (per coordinator site + claim)
+- Targets store: `<output.root>/<version_prefix>_<cell>/_targets`
+- Restart coordinators safely: recovery **does not** resubmit when scheduler
+  status is uncertain; dual coordinators use a per-campaign recovery lock
+- Authorised release of a stuck running claim:
+  `distributed_run.R --authorise-recovery --recover-cell-type X --recover-claim-id ID`
+
+## 10. Current support and limitations
+
+| Site / feature | Status |
+|----------------|--------|
+| Phoenix (Slurm + R46_brmDE) | Validated reference |
+| Pawsey Setonix | Template only — Phase 3C |
+| Gadi / PBS | **Not supported** |
+| Distributed scientific fits | Deferred to Phase 3D |
+| Dummy registry concurrency | Supported (Phase 3B) |
+
+## 11. Scientific specification and outputs
 
 Abundance (brmDE appends `offset(offset)`):
 
@@ -61,60 +177,55 @@ Abundance (brmDE appends `offset(offset)`):
   age_decade:sex:tissue_groups + ethnicity_groups:tissue_groups
 ```
 
-Dispersion: `shape ~ 1`. Family: ZINB. Priors: coefficient scale 1.4, df 3.
-MCMC: 2 chains, 400 warmup, 500 sampling, cmdstanr.
-Fitting cores: `parallelly::availableCores()` (scheduler requests 8 CPUs).
+Dispersion `shape ~ 1`; family ZINB; priors coefficient scale 1.4, df 3;
+MCMC 2 chains, 400 warmup, 500 sampling (cmdstanr).
 
-## Configuration architecture
+**Five downstream targets** (independent branches): age monotonic changes,
+sex differences at decades, tissue contrasts, and related inference objects
+built from fitted draws (see `dynamic_tar_script.R` / Phase 2G report).
 
-| Location | Contents |
-|----------|----------|
-| Site YAML | Paths, campaign ID, complete `slurm.script_lines`, optional resource overrides (differences only), optional pilot gene list |
-| `dynamic_tar_script.R` | Scientific model; three controllers with production defaults and lifecycle knobs defined once |
+## 12. Documentation and validation reports
 
-Production YAML omits `controllers:` when all defaults apply. Do **not** put MCMC / formula / prior knobs in YAML.
+| Document | Description |
+|----------|-------------|
+| [docs/deployment.md](docs/deployment.md) | Portable deployment guide |
+| [docs/prompts/deploy_unfamiliar_hpc.md](docs/prompts/deploy_unfamiliar_hpc.md) | Agent deployment prompt |
+| [docs/environment/requirements.md](docs/environment/requirements.md) | Software pins |
+| [docs/environment/phoenix.md](docs/environment/phoenix.md) | Phoenix site notes |
+| [docs/input_contract.md](docs/input_contract.md) | Input schema |
+| [scripts/env/github_auth.md](scripts/env/github_auth.md) | Control-plane GitHub auth |
+| [reports/phase_03ab_environment_and_registry_validation.qmd](reports/phase_03ab_environment_and_registry_validation.qmd) | Phase 3A–3B.2 validation |
+| [reports/phase_02g_final_code_review.md](reports/phase_02g_final_code_review.md) | Controller / downstream baseline |
 
+## Repository layout
 
-
-## Deployment verification (Phase 3B.1)
-
-Shared registry: `config/registry.yml`. Canonical input: `config/input_dataset.yml`.
-Portable guide: `docs/deployment.md`. Agent prompt: `docs/prompts/deploy_unfamiliar_hpc.md`.
-
-```bash
-source scripts/env/activate_R46_phoenix.sh
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --full
+```text
+TAR_SCRIPTS/
+├── batch_run.R                      # Single cell-type driver
+├── distributed_run.R                # Control-plane registry coordinator
+├── dynamic_tar_script.R             # targets graph + scientific defaults
+├── config/
+│   ├── phoenix.yml                  # Phoenix production site
+│   ├── phoenix_pilot_*.yml          # Isolated pilots (env merged)
+│   ├── environment_phoenix.yml      # Shared Phoenix environment block
+│   ├── pawsey.yml                   # Setonix template (unvalidated)
+│   ├── registry.yml                 # Shared registry identity
+│   ├── input_dataset.yml            # Canonical input + MD5
+│   └── cell_type_manifest.csv
+├── functions/
+│   ├── load_pipeline_config.R
+│   ├── load_registry_config.R
+│   ├── deployment_verification.R    # Gate artefact helpers
+│   ├── task_registry.R              # Git FF claims + completion
+│   └── …
+├── scripts/
+│   ├── check_environment.R          # Unified verification (--full)
+│   ├── phase3b_dummy_compute.R/.slurm
+│   ├── phase3b_prepare_and_submit.sh
+│   └── env/                         # Activation, Renviron, smokes
+├── docs/
+│   ├── deployment.md
+│   ├── prompts/deploy_unfamiliar_hpc.md
+│   └── environment/
+└── reports/                         # Validation QMD/HTML (not the gate)
 ```
-
-## Campaign isolation
-
-| Item | Value |
-|------|-------|
-| Input | `…/hca2024_2025_pseudobulk_se_v2.h5ad` |
-| Output | `…/NEW_CELL_TYPE_V2A/V2A_<ct>/_targets` |
-| Cue | `tar_cue(mode = "never")` within a campaign |
-| Storage format | `rds` (`qs` not installed in R46 env) |
-| Rule | Input or model changes → **new** campaign directory; never overwrite V1 |
-
-## Downstream targets (five independent branches)
-
-1. `hypothesis_age`
-2. `hypothesis_tissue` (includes `Rhat_tissue` from tissue fixed-effect coefficients)
-3. `hypothesis_sex`
-4. `adjust_tissue`
-5. `adjust_age` (tissue + age/sex retained; not age-only)
-
-## Environment (Phoenix)
-
-```bash
-source scripts/env/activate_R46_phoenix.sh   # R 4.6.2; ignores ~/.Renviron
-```
-
-- Do **not** use production `use_R_env` (R 4.5.3) for this campaign.
-- Do **not** `module load R`.
-- Docs: `docs/environment/`.
-
-## Review reports
-
-- Phase 2E–2F: `reports/phase_02e_code_simplification.md`, `reports/phase_02f_pipeline_simplification.md`
-- Phase 2G: `reports/phase_02g_final_code_review.md`

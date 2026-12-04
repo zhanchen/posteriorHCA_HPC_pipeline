@@ -1,0 +1,6 @@
+"test","pass","detail"
+"stale_claim_rejected",TRUE,"claim_id mismatch (complete=claim-OLD expected=claim-NEW) — stale output rejected"
+"matching_claim_ok",TRUE,""
+"reset_without_auth_blocked",TRUE,""
+"lightweight_rejected",TRUE,"verification mode is not 'full' (lightweight/compute-only cannot satisfy control-plane gate)"
+"skip_without_allow_blocked",TRUE,""

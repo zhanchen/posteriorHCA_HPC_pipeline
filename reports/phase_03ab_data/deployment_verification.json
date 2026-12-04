@@ -1,20 +1,35 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "artefact_kind": "site_local_deployment_verification",
   "site": "phoenix",
   "role": "control",
   "mode": "full",
+  "skip_md5": false,
   "overall_status": "PASS",
-  "timestamp": "2026-12-04T11:03:18+1030",
+  "timestamp": "2026-12-04T11:39:36+1030",
   "host": "p2-log-2",
   "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-  "pipeline_commit": "95ae684418eb7bf681efe954155be84ff6769729",
+  "pipeline_commit": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6",
   "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
-  "config_fingerprint": "a060c93fb3f8d8782b9c03840b1b65564748558697f136b3a20d2a0e58070a49",
+  "config_fingerprint": "ee31975fd7962394253acb599bc81b7290ccacce494dbd96baf28e0234d6b34d",
+  "scheduler": {
+    "type": "slurm",
+    "account": "saigencir003",
+    "partition": null
+  },
   "dataset": {
     "path": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad",
     "id": "hca2024_2025_pseudobulk_se_v2",
     "version": "v2",
-    "expected_md5": "0dbe1598934f8f0e8ad37aab7530908a"
+    "expected_md5": "0dbe1598934f8f0e8ad37aab7530908a",
+    "observed_md5": "0dbe1598934f8f0e8ad37aab7530908a",
+    "size_bytes": 14703236073,
+    "mtime": "2026-12-04 11:36:09.483564"
+  },
+  "input_identity": {
+    "size_bytes": 14703236073,
+    "mtime": "2026-12-04 11:36:09.483564",
+    "md5": "0dbe1598934f8f0e8ad37aab7530908a"
   },
   "environment": {
     "type": "conda",
@@ -37,6 +52,7 @@
     "branch": "main",
     "campaign": "test"
   },
+  "smoke_evidence": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_smoke_evidence.json",
   "checks": [
     {
       "check": "control_node",
@@ -54,6 +70,12 @@
       "check": "environment_identity",
       "status": "PASS",
       "detail": "active=R46_brmDE",
+      "mandatory": true
+    },
+    {
+      "check": "rscript_identity",
+      "status": "PASS",
+      "detail": "/home/a1237163/miniconda3/envs/R46_brmDE/bin/Rscript",
       "mandatory": true
     },
     {
@@ -77,7 +99,7 @@
     {
       "check": "pipeline_commit",
       "status": "PASS",
-      "detail": "95ae684418eb7bf681efe954155be84ff6769729",
+      "detail": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6",
       "mandatory": true
     },
     {
@@ -173,8 +195,14 @@
     {
       "check": "input_dataset",
       "status": "PASS",
-      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-02 01:10:46.864742",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-04 11:25:12.532878",
       "mandatory": true
+    },
+    {
+      "check": "input_size",
+      "status": "PASS",
+      "detail": "14703236073",
+      "mandatory": false
     },
     {
       "check": "input_md5",
@@ -186,6 +214,12 @@
       "check": "h5ad_structure",
       "status": "PASS",
       "detail": "top-level objects readable",
+      "mandatory": true
+    },
+    {
+      "check": "input_h5ad_metadata",
+      "status": "PASS",
+      "detail": "required obs columns present: cell_type_unified_ensemble, sample_id, donor_id, dataset_id, sex, age_days, tissue",
       "mandatory": true
     },
     {
@@ -209,7 +243,7 @@
     {
       "check": "disk_df",
       "status": "PASS",
-      "detail": "Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  287T  86% /scratchdata1",
+      "detail": "Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  286T  86% /scratchdata1",
       "mandatory": false
     },
     {
@@ -243,10 +277,16 @@
       "mandatory": true
     },
     {
+      "check": "scheduler_account_live",
+      "status": "PASS",
+      "detail": "job=17195409 account=saigencir003 partition=",
+      "mandatory": true
+    },
+    {
       "check": "master_worker_env",
-      "status": "NOT_TESTED",
-      "detail": "live master/worker/CmdStan/crew smoke requires authorised Slurm jobs (see docs/deployment.md)",
-      "mandatory": false
+      "status": "PASS",
+      "detail": "job=17195410 cmdstan=SMOKE_CMDSTAN_OK crew=SMOKE_CREW_SLURM_OK input=SMOKE_INPUT_OK",
+      "mandatory": true
     },
     {
       "check": "crew_listen_host",
@@ -269,13 +309,13 @@
     {
       "check": "pipeline_read",
       "status": "PASS",
-      "detail": "3d5c98c838531e4c0f65e2fe9dd10147d3c2d0e2\tHEAD",
+      "detail": "59d6c5b262250b607ee03bc0834b6d2d67de5bc6\tHEAD",
       "mandatory": true
     },
     {
       "check": "registry_read",
       "status": "PASS",
-      "detail": "4d0163f2459e30d3edb4ed10c4723288679231da\tHEAD",
+      "detail": "6ad5835e26496c9720dcd61c09aaa4306c420943\tHEAD",
       "mandatory": true
     },
     {
@@ -284,5 +324,6 @@
       "detail": "commit+push to campaigns/test/env_write_probes.txt",
       "mandatory": true
     }
-  ]
+  ],
+  "notes": ["Historical reports under reports/ are not substitutes for this artefact.", "Re-run --full after config, software, input, or pipeline commit changes."]
 }

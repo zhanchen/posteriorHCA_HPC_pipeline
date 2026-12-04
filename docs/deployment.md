@@ -16,7 +16,7 @@ paths discovered locally — never invent module names, accounts or mounts.
 
 You do **not** need to understand Stan models or the targets graph to deploy.
 
-## Architecture (Phase 3B.1)
+## Architecture (Phase 3B.2)
 
 ```text
 Login / workflow node (GitHub)          Slurm compute (offline)
@@ -74,21 +74,31 @@ distributed_run.R                       phase3b_dummy_compute / batch_run
    ```
    - Writes `.tmp/phase3a_env_check.csv` and the site `verification.result_path` JSON.
    - Non-zero exit if any mandatory check FAILs or remains NOT_TESTED in `--full`.
+   - `--skip-md5` cannot produce a valid full PASS.
+   - Compute smokes (MD5, H5AD metadata, CmdStan, crew) run via Slurm; no GitHub from compute.
 
 7. **Resolve failures**
-   - Wrong Conda/module → re-activate; confirm `environment.name`.
-   - Library bleed from legacy envs → fix activation / Renviron isolation.
+   - Wrong Conda/module → re-activate; confirm `environment.name` (UNKNOWN fails in `--full`).
+   - Library bleed from legacy envs → FAIL; fix activation / Renviron isolation.
+   - Missing package or wrong brmDE SHA → FAIL; reinstall from pins.
    - MD5 mismatch → stop; re-obtain canonical input (do not rewrite expected MD5).
    - GitHub FAIL on control → fix SSH/`known_hosts`/keys.
    - Scheduler FAIL → fix PATH/account/partition in site YAML.
+   - `master_worker_env` NOT_TESTED/FAIL → inspect `.tmp/logs/phase3b2_smoke_*.out`.
 
 8. **Prepare distributed execution**
    ```bash
-   # Dummy campaign validation (Phoenix reference)
+   # Prefer a unique test campaign rather than resetting the shared "test" campaign
+   export POSTERIOR_HCA_CAMPAIGN=test_$(date +%Y%m%d%H%M%S)
+
+   # If you must reset a shared campaign: verify no coordinators/jobs remain, then:
+   export POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET=1
    bash scripts/phase3b_prepare_and_submit.sh
    ```
    `distributed_run.R` refuses to start without a matching PASS verification
-   artefact (override only with `--skip-verification` for isolated tests).
+   artefact. Bypass requires **both** `--skip-verification` and
+   `POSTERIOR_HCA_ALLOW_SKIP_VERIFICATION=1` (isolated dummy tests only).
+   Historical `reports/*.html` are not gate artefacts.
 
 ## Phoenix reference commands
 

@@ -113,6 +113,7 @@ if (!is.null(cfg) && file.exists(cfg$dataset_manifest_path %||% "")) {
 }
 
 results <- list()
+observed_md5 <- NULL
 record <- function(name, status, detail = "", mandatory = FALSE) {
   status <- toupper(status)
   stopifnot(status %in% c("PASS", "FAIL", "WARNING", "NOT_TESTED"))
@@ -184,9 +185,11 @@ if (is.null(cfg)) {
   if (!nzchar(expect_name)) {
     record("environment_identity", "FAIL", "environment.name missing in site YAML", mandatory = TRUE)
   } else if (!nzchar(active_name)) {
+    # Unknown identity must never pass verification.
     record(
-      "environment_identity", "WARNING",
-      paste0("expected=", expect_name, " active=UNKNOWN (source activation script)")
+      "environment_identity", "FAIL",
+      paste0("expected=", expect_name, " active=UNKNOWN (source activation script)"),
+      mandatory = TRUE
     )
   } else if (identical(active_name, expect_name)) {
     record("environment_identity", "PASS", paste0("active=", active_name), mandatory = TRUE)
@@ -196,6 +199,24 @@ if (is.null(cfg)) {
       paste0("active=", active_name, " expected=", expect_name),
       mandatory = TRUE
     )
+  }
+  # R executable must come from the activated env when type=conda
+  rscript_path <- Sys.which("Rscript")
+  expect_type <- env$type %||% ""
+  if (identical(expect_type, "conda")) {
+    prefix <- Sys.getenv("POSTERIOR_HCA_ENV_PREFIX", unset = Sys.getenv("CONDA_PREFIX", unset = ""))
+    if (nzchar(prefix) && nzchar(rscript_path) &&
+        startsWith(normalizePath(rscript_path, mustWork = FALSE), normalizePath(prefix, mustWork = FALSE))) {
+      record("rscript_identity", "PASS", rscript_path, mandatory = TRUE)
+    } else if (full_mode) {
+      record(
+        "rscript_identity", "FAIL",
+        paste0("Rscript=", rscript_path, " not under CONDA_PREFIX=", prefix),
+        mandatory = TRUE
+      )
+    } else {
+      record("rscript_identity", "WARNING", paste("Rscript=", rscript_path, "prefix=", prefix))
+    }
   }
   act <- env$activation %||% ""
   if (nzchar(act) && file.exists(act)) {
@@ -241,15 +262,29 @@ if (rv >= "4.6.0") {
   record("R_version", "FAIL", paste("need >= 4.6.0, have", rv), mandatory = TRUE)
 }
 
-# Isolation from legacy libs
-legacy_hit <- grepl("R_env|local/RLibs$|/users/.*/R/", .libPaths(), ignore.case = TRUE)
+# Isolation from legacy libs — any legacy contamination is a FAIL for deployment
+legacy_hit <- grepl("R_env|local/RLibs(/|$)|/users/.*/(local/)?R(Libs)?(/|$)", .libPaths(), ignore.case = TRUE)
+# Exempt the intentional R46 library tree
+legacy_hit <- legacy_hit & !grepl("RLibs_R46_brmDE", .libPaths(), fixed = TRUE)
 r46_hit <- grepl("RLibs_R46_brmDE|R46_brmDE", .libPaths())
-if (any(legacy_hit) && !any(r46_hit)) {
-  record("r_lib_isolation", "FAIL", paste(.libPaths(), collapse = " | "), mandatory = TRUE)
-} else if (any(legacy_hit)) {
-  record("r_lib_isolation", "WARNING", paste("legacy path still visible:", paste(.libPaths()[legacy_hit], collapse = "; ")))
-} else if (any(r46_hit) || (!is.null(cfg) && any(grepl(cfg$environment$r_libs %||% "NOPE", .libPaths(), fixed = TRUE)))) {
+expect_libs <- cfg$environment$r_libs %||% ""
+libs_match <- nzchar(expect_libs) &&
+  any(normalizePath(.libPaths(), mustWork = FALSE) ==
+        normalizePath(expect_libs, mustWork = FALSE))
+if (any(legacy_hit)) {
+  record(
+    "r_lib_isolation", "FAIL",
+    paste("legacy contamination:", paste(.libPaths()[legacy_hit], collapse = "; ")),
+    mandatory = TRUE
+  )
+} else if (libs_match || any(r46_hit)) {
   record("r_lib_isolation", "PASS", paste(.libPaths(), collapse = " | "), mandatory = TRUE)
+} else if (full_mode) {
+  record(
+    "r_lib_isolation", "FAIL",
+    paste("expected r_libs not on .libPaths():", expect_libs, "| have:", paste(.libPaths(), collapse = " | ")),
+    mandatory = TRUE
+  )
 } else {
   record("r_lib_isolation", "WARNING", paste(.libPaths(), collapse = " | "))
 }
@@ -288,11 +323,12 @@ for (p in names(required_pins)) {
     if (is.na(sha) || !nzchar(sha)) sha <- pkg_remote_sha(p)
     if (is.na(sha) || !nzchar(sha)) {
       detail <- paste(detail, "sha=UNKNOWN")
+      # Source pin is mandatory for brmDE in full deployment verification
       record(
         paste0("pkg_", p),
-        if (ok) "WARNING" else "FAIL",
+        "FAIL",
         paste(detail, "(missing brmDE_SOURCE_SHA.txt / RemoteSha)"),
-        mandatory = !ok
+        mandatory = TRUE
       )
       next
     }
@@ -328,17 +364,28 @@ if (!is.null(expect_file) && file.exists(expect_file)) {
   ev <- tryCatch(utils::read.csv(expect_file, stringsAsFactors = FALSE), error = function(e) NULL)
   if (!is.null(ev) && "package" %in% names(ev) && "r46_validated" %in% names(ev)) {
     drift <- character()
+    missing_req <- character()
+    # Packages that must be present (skip intentional NOT_INSTALLED rows)
     for (i in seq_len(nrow(ev))) {
       pkg <- ev$package[[i]]
       expect <- ev$r46_validated[[i]]
       if (!nzchar(expect) || is.na(expect) || expect %in% c("NA", "see_notes")) next
       if (pkg %in% c("R", "CmdStan")) next
+      if (identical(as.character(expect), "NOT_INSTALLED")) next
       got <- pkg_ver(pkg)
-      if (!is.na(got) && !identical(got, as.character(expect))) {
+      if (is.na(got)) {
+        missing_req <- c(missing_req, pkg)
+      } else if (!identical(got, as.character(expect))) {
         drift <- c(drift, sprintf("%s have=%s expect=%s", pkg, got, expect))
       }
     }
-    if (length(drift)) {
+    if (length(missing_req)) {
+      record(
+        "version_pin_drift", "FAIL",
+        paste("missing required packages:", paste(missing_req, collapse = ", ")),
+        mandatory = TRUE
+      )
+    } else if (length(drift)) {
       record("version_pin_drift", "FAIL", paste(drift, collapse = "; "), mandatory = TRUE)
     } else {
       record("version_pin_drift", "PASS", basename(expect_file), mandatory = TRUE)
@@ -423,17 +470,22 @@ if (is.null(cfg)) {
     }
   }
 
-  # MD5 against canonical manifest
+  # MD5 against canonical manifest. --skip-md5 can NEVER yield a valid full PASS.
   expect_md5 <- dataset_manifest$md5 %||% ""
-  do_md5 <- full_mode && !skip_md5
-  if (!nzchar(expect_md5)) {
+  if (full_mode && skip_md5) {
+    record(
+      "input_md5", "FAIL",
+      "--skip-md5 is incompatible with --full deployment verification",
+      mandatory = TRUE
+    )
+  } else if (!nzchar(expect_md5)) {
     record(
       "input_md5",
       if (full_mode) "FAIL" else "NOT_TESTED",
       "expected md5 empty in config/input_dataset.yml — establish from canonical file on compute",
       mandatory = full_mode
     )
-  } else if (!do_md5) {
+  } else if (!full_mode && !force_md5) {
     record("input_md5", "NOT_TESTED", "pass --full (or --force-md5) to verify", mandatory = FALSE)
   } else {
     cache_path <- cfg$checksum_cache_path
@@ -447,9 +499,10 @@ if (is.null(cfg)) {
     } else {
       is_login_now <- grepl("log", Sys.info()[["nodename"]], ignore.case = TRUE)
       if (is_login_now && !force_md5) {
+        # Defer to compute smoke job; mark NOT_TESTED until smoke evidence arrives
         record(
-          "input_md5", "FAIL",
-          "refusing large-file MD5 on login node — run --full on compute/data-transfer or populate checksum cache",
+          "input_md5", "NOT_TESTED",
+          "deferred to compute smoke (no MD5 on login; cache miss)",
           mandatory = TRUE
         )
       } else {
@@ -472,6 +525,7 @@ if (is.null(cfg)) {
       }
     }
     if (!is.null(md5_val) && grepl("^[0-9a-f]{32}$", md5_val)) {
+      observed_md5 <- md5_val
       if (identical(tolower(md5_val), tolower(expect_md5))) {
         record(
           "input_md5", "PASS",
@@ -490,7 +544,7 @@ if (is.null(cfg)) {
     }
   }
 
-  # Lightweight H5AD structure (no matrix realisation)
+  # Lightweight H5AD structure + required metadata (full mode also re-checked on compute)
   if (requireNamespace("rhdf5", quietly = TRUE)) {
     ok_h5 <- tryCatch({
       rhdf5::h5closeAll()
@@ -502,8 +556,46 @@ if (is.null(cfg)) {
     } else {
       record("h5ad_structure", "FAIL", "cannot read H5AD structure", mandatory = full_mode)
     }
+    req_cols <- as.character(unlist(dataset_manifest$required_obs_columns %||% list()))
+    if (length(req_cols)) {
+      obs_ok <- tryCatch({
+        o3 <- rhdf5::h5ls(cfg$input_h5ad, recursive = TRUE)
+        cols <- unique(o3$name[o3$group == "/obs"])
+        missing <- character()
+        for (col in req_cols) {
+          if (col %in% cols) next
+          fid <- rhdf5::H5Fopen(cfg$input_h5ad)
+          exists_col <- rhdf5::H5Lexists(fid, paste0("/obs/", col))
+          rhdf5::H5Fclose(fid)
+          if (!isTRUE(exists_col)) missing <- c(missing, col)
+        }
+        list(ok = !length(missing), missing = missing, cols = cols)
+      }, error = function(e) list(ok = FALSE, missing = req_cols, cols = character(), err = conditionMessage(e)))
+      if (isTRUE(obs_ok$ok)) {
+        record(
+          "input_h5ad_metadata", "PASS",
+          paste("required obs columns present:", paste(req_cols, collapse = ", ")),
+          mandatory = TRUE
+        )
+      } else {
+        record(
+          "input_h5ad_metadata",
+          if (full_mode) "FAIL" else "WARNING",
+          paste("missing:", paste(obs_ok$missing %||% req_cols, collapse = ", ")),
+          mandatory = full_mode
+        )
+      }
+    } else {
+      record("input_h5ad_metadata", "FAIL", "required_obs_columns empty in manifest", mandatory = full_mode)
+    }
   } else {
     record("h5ad_structure", "WARNING", "rhdf5 not available")
+    record(
+      "input_h5ad_metadata",
+      if (full_mode) "FAIL" else "NOT_TESTED",
+      "rhdf5 not available",
+      mandatory = full_mode
+    )
   }
 }
 
@@ -587,8 +679,9 @@ sq <- tryCatch(
 )
 record("squeue_probe", "PASS", paste(length(sq), "lines"))
 
+smoke_evidence_path <- file.path(pipeline_root, ".tmp", "deployment_smoke_evidence.json")
 if (scheduler_smoke) {
-  cli_h2("Scheduler smoke (authorised)")
+  cli_h2("Scheduler smoke + master/worker runtime")
   si <- tryCatch(
     system2("sinfo", c("-h", "-o", "%P %a %c %m"), stdout = TRUE, stderr = TRUE),
     error = function(e) character()
@@ -598,22 +691,253 @@ if (scheduler_smoke) {
   } else {
     record("sinfo_smoke", "FAIL", "sinfo returned empty", mandatory = full_mode)
   }
-  if (identical(Sys.getenv("POSTERIOR_HCA_ALLOW_SBATCH_SMOKE"), "1")) {
+
+  # Live lightweight sbatch to verify account/partition (always for --full)
+  if (full_mode && identical(cfg$scheduler %||% "slurm", "slurm")) {
+    acct <- as.character(cfg$slurm_account %||% "")
+    part_raw <- cfg$slurm_partition
+    part <- if (is.null(part_raw) || length(part_raw) == 0L || is.na(part_raw[[1]])) {
+      ""
+    } else {
+      as.character(part_raw[[1]])
+    }
+    if (identical(part, "null") || identical(part, "NA")) part <- ""
+    if (!nzchar(acct) || identical(acct, "NA")) {
+      record("scheduler_account_live", "FAIL", "slurm.account missing", mandatory = TRUE)
+    } else {
+      tmp_script <- tempfile("sbatch_probe_", fileext = ".sh")
+      probe_out <- file.path(pipeline_root, ".tmp", "logs", paste0("sbatch_probe_", Sys.getpid(), ".out"))
+      dir.create(dirname(probe_out), recursive = TRUE, showWarnings = FALSE)
+      writeLines(c(
+        "#!/bin/bash",
+        paste0("#SBATCH -A ", acct),
+        if (nzchar(part)) paste0("#SBATCH -p ", part) else NULL,
+        "#SBATCH -N 1",
+        "#SBATCH -n 1",
+        "#SBATCH -c 1",
+        "#SBATCH --mem=1G",
+        "#SBATCH -t 00:05:00",
+        paste0("#SBATCH -o ", probe_out),
+        paste0("#SBATCH -e ", probe_out),
+        "echo SBATCH_PROBE_OK host=$(hostname) job=$SLURM_JOB_ID account=$SLURM_JOB_ACCOUNT partition=$SLURM_JOB_PARTITION"
+      ), tmp_script)
+      sub <- tryCatch(
+        system2("sbatch", c("--parsable", tmp_script), stdout = TRUE, stderr = TRUE),
+        error = function(e) conditionMessage(e)
+      )
+      unlink(tmp_script)
+      jid <- sub(";.*$", "", trimws(as.character(sub[[1L]] %||% "")))
+      if (!grepl("^[0-9]+$", jid)) {
+        record(
+          "scheduler_account_live", "FAIL",
+          paste("sbatch failed:", paste(sub, collapse = " ")),
+          mandatory = TRUE
+        )
+      } else {
+        # Wait briefly for completion
+        ok_probe <- FALSE
+        for (i in seq_len(60L)) {
+          Sys.sleep(2)
+          st <- tryCatch(
+            system2("sacct", c("-n", "-P", "-j", jid, "--format=State"), stdout = TRUE, stderr = FALSE),
+            error = function(e) character()
+          )
+          if (any(grepl("COMPLETED", st, ignore.case = TRUE))) {
+            ok_probe <- TRUE
+            break
+          }
+          if (any(grepl("FAILED|CANCELLED|TIMEOUT|NODE_FAIL", st, ignore.case = TRUE))) break
+          sq <- system2("squeue", c("-h", "-j", jid), stdout = TRUE, stderr = FALSE)
+          if (!length(sq) && file.exists(probe_out)) {
+            ok_probe <- grepl("SBATCH_PROBE_OK", paste(readLines(probe_out, warn = FALSE), collapse = " "))
+            break
+          }
+        }
+        if (ok_probe) {
+          record(
+            "scheduler_account_live", "PASS",
+            sprintf("job=%s account=%s partition=%s", jid, acct, part %||% "(default)"),
+            mandatory = TRUE
+          )
+        } else {
+          record(
+            "scheduler_account_live", "FAIL",
+            sprintf("probe job %s did not complete successfully", jid),
+            mandatory = TRUE
+          )
+        }
+      }
+    }
+  } else if (full_mode) {
     record(
-      "sbatch_smoke", "WARNING",
-      "POSTERIOR_HCA_ALLOW_SBATCH_SMOKE=1 set — interactive submit not automated here"
+      "scheduler_account_live", "FAIL",
+      sprintf("scheduler=%s is not validated for live sbatch smoke (Slurm required)", cfg$scheduler %||% "?"),
+      mandatory = TRUE
     )
   } else {
-    record(
-      "master_worker_env",
-      if (full_mode) "NOT_TESTED" else "WARNING",
-      "live master/worker/CmdStan/crew smoke requires authorised Slurm jobs (see docs/deployment.md)",
-      mandatory = FALSE
-    )
+    record("scheduler_account_live", "NOT_TESTED", "pass --full")
+  }
+
+  # Master/worker/CmdStan/crew smoke via compute job (mandatory in --full)
+  if (full_mode) {
+    cli_h2("Master/worker runtime smoke (Slurm compute)")
+    evidence <- smoke_evidence_path
+    reuse_ok <- FALSE
+    if (file.exists(evidence) && !flag("--force-smoke")) {
+      ev <- tryCatch(jsonlite::fromJSON(evidence, simplifyVector = FALSE), error = function(e) NULL)
+      if (!is.null(ev) && identical(toupper(as.character(ev$status %||% "")), "PASS")) {
+        ts <- tryCatch(as.POSIXct(ev$timestamp), error = function(e) NA)
+        age_h <- if (!is.na(ts)) as.numeric(difftime(Sys.time(), ts, units = "hours")) else Inf
+        if (is.finite(age_h) && age_h <= 24) reuse_ok <- TRUE
+      }
+    }
+    if (reuse_ok) {
+      record(
+        "master_worker_env", "PASS",
+        paste("reused smoke evidence <24h:", evidence),
+        mandatory = TRUE
+      )
+      # Promote deferred MD5 from smoke input evidence if needed
+      input_ev <- file.path(pipeline_root, ".tmp", "deployment_input_smoke.json")
+      if (file.exists(input_ev)) {
+        ie <- tryCatch(jsonlite::fromJSON(input_ev, simplifyVector = FALSE), error = function(e) NULL)
+        if (!is.null(ie) && identical(toupper(as.character(ie$status %||% "")), "PASS")) {
+          md5_have <- as.character(ie$md5 %||% "")
+          if (nzchar(md5_have)) observed_md5 <- md5_have
+          # Upgrade input_md5 if previously NOT_TESTED
+          for (i in seq_along(results)) {
+            if (identical(results[[i]]$check, "input_md5") &&
+                identical(results[[i]]$status, "NOT_TESTED")) {
+              results[[i]]$status <- "PASS"
+              results[[i]]$detail <- paste0(md5_have, " (compute smoke cache)")
+              results[[i]]$mandatory <- TRUE
+              cli_text("{.emph input_md5}: {.emph PASS} upgraded from smoke evidence")
+            }
+            if (identical(results[[i]]$check, "input_h5ad_metadata") &&
+                results[[i]]$status %in% c("NOT_TESTED", "WARNING")) {
+              results[[i]]$status <- "PASS"
+              results[[i]]$detail <- "confirmed on compute smoke"
+              results[[i]]$mandatory <- TRUE
+            }
+          }
+        }
+      }
+    } else {
+      smoke_script <- file.path(pipeline_root, "scripts/env/run_deployment_smoke.slurm")
+      if (!file.exists(smoke_script)) {
+        record("master_worker_env", "FAIL", paste("missing", smoke_script), mandatory = TRUE)
+      } else {
+        unlink(c(evidence, file.path(pipeline_root, ".tmp", "deployment_input_smoke.json")), force = TRUE)
+          smoke_part <- {
+            p <- cfg$slurm_partition
+            if (is.null(p) || length(p) == 0L || is.na(p[[1]]) ||
+                identical(as.character(p[[1]]), "null") ||
+                identical(as.character(p[[1]]), "NA")) {
+              ""
+            } else as.character(p[[1]])
+          }
+          export_spec <- paste0(
+          "ALL,",
+          "POSTERIOR_HCA_PIPELINE_ROOT=", pipeline_root, ",",
+          "POSTERIOR_HCA_SMOKE_EVIDENCE=", evidence, ",",
+          "POSTERIOR_HCA_INPUT_H5AD=", cfg$input_h5ad, ",",
+          "POSTERIOR_HCA_INPUT_MANIFEST=", cfg$dataset_manifest_path, ",",
+          "POSTERIOR_HCA_CHECKSUM_CACHE=", cfg$checksum_cache_path, ",",
+          "POSTERIOR_HCA_SLURM_ACCOUNT=", cfg$slurm_account %||% "", ",",
+          "POSTERIOR_HCA_SLURM_PARTITION=", smoke_part
+        )
+        sub <- tryCatch(
+          system2(
+            "sbatch",
+            c("--parsable", paste0("--export=", export_spec), smoke_script),
+            stdout = TRUE, stderr = TRUE
+          ),
+          error = function(e) conditionMessage(e)
+        )
+        jid <- sub(";.*$", "", trimws(as.character(sub[[1L]] %||% "")))
+        if (!grepl("^[0-9]+$", jid)) {
+          record(
+            "master_worker_env", "FAIL",
+            paste("smoke sbatch failed:", paste(sub, collapse = " ")),
+            mandatory = TRUE
+          )
+        } else {
+          cli_alert_info("Waiting for deployment smoke job {jid} (CmdStan + crew; no GitHub)...")
+          ok_smoke <- FALSE
+          detail <- paste("job", jid)
+          for (i in seq_len(180L)) { # up to ~60 min at 20s
+            Sys.sleep(20)
+            if (file.exists(evidence)) {
+              ev <- tryCatch(jsonlite::fromJSON(evidence, simplifyVector = FALSE), error = function(e) NULL)
+              if (!is.null(ev) && identical(toupper(as.character(ev$status %||% "")), "PASS")) {
+                ok_smoke <- TRUE
+                detail <- sprintf(
+                  "job=%s cmdstan=%s crew=%s input=%s",
+                  jid,
+                  ev$smoke_cmdstan %||% "?",
+                  ev$smoke_crew %||% "?",
+                  ev$smoke_input %||% "?"
+                )
+                # Upgrade deferred MD5 / metadata
+                if (!is.null(ev$input) && identical(toupper(as.character(ev$input$status %||% "")), "PASS")) {
+                  md5_have <- as.character(ev$input$md5 %||% "")
+                  if (nzchar(md5_have)) observed_md5 <- md5_have
+                  for (ii in seq_along(results)) {
+                    if (identical(results[[ii]]$check, "input_md5") &&
+                        results[[ii]]$status %in% c("NOT_TESTED", "FAIL") &&
+                        grepl("deferred|login", results[[ii]]$detail, ignore.case = TRUE)) {
+                      results[[ii]]$status <- "PASS"
+                      results[[ii]]$detail <- paste0(md5_have, " (compute smoke)")
+                    }
+                    if (identical(results[[ii]]$check, "input_h5ad_metadata") &&
+                        results[[ii]]$status != "PASS") {
+                      results[[ii]]$status <- "PASS"
+                      results[[ii]]$detail <- "confirmed on compute smoke"
+                    }
+                  }
+                }
+                break
+              }
+              if (!is.null(ev) && identical(toupper(as.character(ev$status %||% "")), "FAIL")) {
+                detail <- paste("job", jid, "FAIL", paste(unlist(ev$problems), collapse = "; "))
+                break
+              }
+            }
+            st <- tryCatch(
+              system2(
+                "sacct",
+                c("-n", "-P", "-j", jid, "--format=JobID,State"),
+                stdout = TRUE, stderr = FALSE
+              ),
+              error = function(e) character()
+            )
+            # Prefer the batch step; ignore .extern COMPLETED noise
+            batch_lines <- st[grepl(paste0("^", jid, "(\\.batch)?\\|"), st)]
+            batch_failed <- any(grepl(
+              "FAILED|CANCELLED|TIMEOUT|NODE_FAIL|OUT_OF_MEMORY",
+              batch_lines, ignore.case = TRUE
+            ))
+            if (batch_failed && !file.exists(evidence)) {
+              detail <- paste("job", jid, "scheduler failed:", paste(unique(batch_lines), collapse = ","))
+              break
+            }
+          }
+          record(
+            "master_worker_env",
+            if (ok_smoke) "PASS" else "FAIL",
+            detail,
+            mandatory = TRUE
+          )
+        }
+      }
+    }
+  } else {
+    record("master_worker_env", "NOT_TESTED", "pass --full to run master/worker smoke", mandatory = FALSE)
   }
 } else {
   record("scheduler_smoke", "NOT_TESTED", "pass --scheduler-smoke or --full")
-  record("master_worker_env", "NOT_TESTED", "authorised smoke not requested")
+  record("scheduler_account_live", "NOT_TESTED", "pass --full")
+  record("master_worker_env", "NOT_TESTED", "authorised smoke not requested", mandatory = FALSE)
 }
 
 crew_host <- file.path(pipeline_root, "functions/crew_listen_host.R")
@@ -790,17 +1114,43 @@ software_versions <- list(
   CmdStan = tryCatch(as.character(cmdstanr::cmdstan_version()), error = function(e) NA_character_)
 )
 
+# Never emit a full PASS artefact when --skip-md5 was used
+if (full_mode && skip_md5) {
+  overall <- "FAIL"
+  n_fail <- max(n_fail, 1L)
+}
+
 if (!is.null(cfg) && requireNamespace("jsonlite", quietly = TRUE) &&
     requireNamespace("digest", quietly = TRUE)) {
+  fi_now <- tryCatch(file.info(cfg$input_h5ad), error = function(e) NULL)
+  registry_info <- list(
+    url = reg_cfg$url %||% registry_url,
+    branch = reg_cfg$branch %||% NA_character_,
+    campaign = reg_cfg$campaign %||% NA_character_
+  )
+  input_identity <- list(
+    size_bytes = if (!is.null(fi_now)) as.numeric(fi_now$size) else NA_real_,
+    mtime = if (!is.null(fi_now)) as.character(fi_now$mtime) else NA_character_,
+    md5 = observed_md5 %||% dataset_manifest$md5 %||% NA_character_
+  )
   fp <- tryCatch(
-    config_fingerprint(cfg, dataset_manifest %||% list(), pipeline_commit),
+    config_fingerprint(
+      cfg,
+      dataset_manifest %||% list(),
+      pipeline_commit,
+      registry = registry_info,
+      software_versions = software_versions,
+      input_identity = input_identity
+    ),
     error = function(e) NA_character_
   )
   ver_obj <- list(
-    schema_version = 1L,
+    schema_version = 2L,
+    artefact_kind = "site_local_deployment_verification",
     site = cfg$site %||% NA_character_,
     role = role,
     mode = if (full_mode) "full" else "lightweight",
+    skip_md5 = isTRUE(skip_md5),
     overall_status = overall,
     timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
     host = Sys.info()[["nodename"]],
@@ -808,27 +1158,44 @@ if (!is.null(cfg) && requireNamespace("jsonlite", quietly = TRUE) &&
     pipeline_commit = pipeline_commit %||% NA_character_,
     config_path = cfg$config_path,
     config_fingerprint = fp,
+    scheduler = list(
+      type = cfg$scheduler %||% "slurm",
+      account = cfg$slurm_account %||% NA_character_,
+      partition = cfg$slurm_partition %||% NA_character_
+    ),
     dataset = list(
       path = cfg$input_h5ad,
       id = dataset_manifest$dataset_id %||% NA_character_,
       version = dataset_manifest$version %||% NA_character_,
-      expected_md5 = dataset_manifest$md5 %||% NA_character_
+      expected_md5 = dataset_manifest$md5 %||% NA_character_,
+      observed_md5 = observed_md5 %||% NA_character_,
+      size_bytes = if (!is.null(fi_now)) as.numeric(fi_now$size) else NA_real_,
+      mtime = if (!is.null(fi_now)) as.character(fi_now$mtime) else NA_character_
     ),
+    input_identity = input_identity,
     environment = cfg$environment,
     software_versions = software_versions,
-    registry = list(
-      url = reg_cfg$url %||% registry_url,
-      branch = reg_cfg$branch %||% NA_character_,
-      campaign = reg_cfg$campaign %||% NA_character_
-    ),
+    registry = registry_info,
+    smoke_evidence = if (file.exists(smoke_evidence_path)) smoke_evidence_path else NA_character_,
     checks = lapply(results, function(x) {
       list(check = x$check, status = x$status, detail = x$detail, mandatory = isTRUE(x$mandatory))
-    })
+    }),
+    notes = c(
+      "Historical reports under reports/ are not substitutes for this artefact.",
+      "Re-run --full after config, software, input, or pipeline commit changes."
+    )
   )
-  ver_path <- cfg$verification_result_path
-  dir.create(dirname(ver_path), recursive = TRUE, showWarnings = FALSE)
-  jsonlite::write_json(ver_obj, ver_path, auto_unbox = TRUE, pretty = TRUE)
-  cat("Wrote", ver_path, "\n")
+  # Only write the gate artefact for --full; lightweight stays diagnostic CSV only
+  if (full_mode) {
+    ver_path <- cfg$verification_result_path
+    dir.create(dirname(ver_path), recursive = TRUE, showWarnings = FALSE)
+    jsonlite::write_json(ver_obj, ver_path, auto_unbox = TRUE, pretty = TRUE, null = "null")
+    cat("Wrote", ver_path, "\n")
+  } else {
+    lite_path <- file.path(pipeline_root, ".tmp", "deployment_verification_lightweight.json")
+    jsonlite::write_json(ver_obj, lite_path, auto_unbox = TRUE, pretty = TRUE, null = "null")
+    cat("Wrote", lite_path, "(lightweight — not a deployment gate)\n")
+  }
 }
 
 if (n_fail > 0) {

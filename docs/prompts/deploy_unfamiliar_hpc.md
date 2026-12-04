@@ -46,7 +46,15 @@ so another researcher can run the GitHub control plane + offline compute workflo
 
 ## Success criteria
 
-- `check_environment.R --full` exits 0 and writes a PASS `deployment_verification.json`.
-- `distributed_run.R` accepts the verification gate (without `--skip-verification`).
-- Dummy offline Slurm compute still works if Phase 3B.1 validation is requested.
+- `check_environment.R --full` exits 0 and writes a PASS site-local `deployment_verification.json`
+  (not a historical `reports/*.html`). Mandatory checks include environment identity,
+  library isolation, package/SHA pins, input MD5, H5AD metadata, live scheduler account
+  probe, and master/worker CmdStan+crew smoke.
+- `distributed_run.R` accepts the verification gate without bypass flags.
+- Verification bypass (if used at all) requires both `--skip-verification` and
+  `POSTERIOR_HCA_ALLOW_SKIP_VERIFICATION=1` for isolated dummy tests only.
+- Prefer unique test campaign IDs; do not reset a shared campaign without
+  `POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET=1` after verifying jobs/coordinators are gone.
+- Dummy offline Slurm compute still works when Phase 3B validation is requested.
 - No secrets committed; no legacy environment accidentally activated.
+- Clearly mark unsupported schedulers (e.g. PBS) — do not imply they are ready.

@@ -1,14 +1,13 @@
-item,status,detail
-overall,PASS,Phase 3A–3B.1 portable deployment + verification gate validated on Phoenix
-phase_3a_environment,PASS,R46 pins verified; idempotent setup
-phase_3a_github_auth_login,PASS,SSH BatchMode; pipeline read; registry write probe
-phase_3b1_control_compute,PASS,GitHub claims on login; offline Slurm dummy compute
-phase_3b1_concurrent_claims,PASS,10/10 done; no duplicates; attempt=1
-phase_3b1_recovery,PASS,orphan remote + sync_pending local recovery without resubmit
-phase_3b_local_concurrency,PASS,prior 10/10 local suite retained
-phase_3b1_input_manifest_md5,PASS,canonical MD5 0dbe1598… established on compute; mismatch detected
-phase_3b1_full_check_environment,PASS,check_environment.R --full PASS; deployment_verification.json written
-phase_3b1_wrong_env_detection,PASS,POSTERIOR_HCA_ENV_NAME mismatch -> FAIL exit 1
-phase_3b1_deployment_gate,PASS,lightweight artefact blocked; full PASS artefact accepted
-phase_3b1_audit_uses_R46,PASS,audit_input_h5ad.slurm sources activate_R46_phoenix.sh
-pawsey_gadi,NOT_VALIDATED,handover docs + templates only; no Pawsey deploy
+"item","status","detail"
+"overall","PASS_WITH_LIMITATIONS","Phase 3B.2 hardening complete on Phoenix; Pawsey/Gadi and scientific batch deferred."
+"full_env_verification","PASS","check_environment --full: PASS=44 FAIL=0; smoke job 17195410"
+"master_worker_smoke","PASS","CmdStan+crew+input smoke PASS on icelake 17195410"
+"scheduler_account_live","PASS","lightweight sbatch probe 17195409 account=saigencir003"
+"input_md5_and_metadata","PASS","MD5 0dbe1598… + required obs columns (age_days)"
+"deployment_gate","PASS","site-local deployment_verification.json mode=full accepted by require_deployment_verification"
+"pilot_yaml_compat","PASS","environment_phoenix.yml merged into phoenix_pilot_*; static validate ok"
+"claim_aware_completion","PASS","stale claim_id rejected; matching claim accepted"
+"safe_campaign_reset","PASS","reset requires POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET=1"
+"readme_and_docs","PASS","README rewritten; deployment.md + agent prompt aligned"
+"pawsey_gadi","NOT_VALIDATED","templates only; PBS unsupported"
+"scientific_distributed","DEFERRED_3D","dummy registry concurrency only in 3B"

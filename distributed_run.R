@@ -149,11 +149,19 @@ if (!identical(args$mode, "dummy")) {
 }
 
 # Deployment gate: require a PASS verification artefact matching current config.
+# Bypass only for isolated dummy tests with explicit env authorisation.
 site_pipe_cfg <- load_pipeline_config(args$site_config, validate = FALSE)
 gate <- require_deployment_verification(
   site_pipe_cfg,
   pipeline_root,
-  skip = isTRUE(args$skip_verification)
+  skip = isTRUE(args$skip_verification),
+  registry = list(
+    url = cfg$url,
+    branch = cfg$branch,
+    campaign = cfg$campaign
+  ),
+  allow_dummy_skip = identical(args$mode, "dummy") &&
+    identical(Sys.getenv("POSTERIOR_HCA_ALLOW_SKIP_VERIFICATION"), "1")
 )
 if (!isTRUE(gate$skipped)) {
   cat("  deployment_verification: PASS fingerprint=", gate$fingerprint, "\n", sep = "")
@@ -220,6 +228,7 @@ submit_offline_compute <- function(claim) {
     "POSTERIOR_HCA_CELL_TYPE=", claim$cell_type, ",",
     "POSTERIOR_HCA_CLAIM_ID=", claim$claim_id, ",",
     "POSTERIOR_HCA_SITE=", cfg$site, ",",
+    "POSTERIOR_HCA_CAMPAIGN=", cfg$campaign, ",",
     "POSTERIOR_HCA_OUTPUT_ROOT=", cfg$output_root, ",",
     "POSTERIOR_HCA_DURATION_SEC=", as.integer(args$duration_sec), ",",
     "POSTERIOR_HCA_FAIL=", fail_flag
@@ -260,7 +269,12 @@ sync_claim_to_github <- function(claim, final_status, message) {
 wait_for_compute <- function(claim) {
   repeat {
     st <- slurm_job_status(claim$slurm_job_id)
-    val <- validate_task_completion(claim$cell_type, cfg$output_root, mode = "dummy")
+    val <- validate_task_completion(
+      claim$cell_type, cfg$output_root, mode = "dummy",
+      claim_id = claim$claim_id,
+      campaign = claim$campaign %||% cfg$campaign,
+      site = claim$site %||% cfg$site
+    )
     if (identical(st, "completed") || (identical(st, "failed") && isTRUE(val$ok))) {
       return(list(scheduler = st, validation = val))
     }
@@ -268,7 +282,7 @@ wait_for_compute <- function(claim) {
       return(list(scheduler = st, validation = val))
     }
     if (isTRUE(val$ok) && identical(st, "unknown")) {
-      # Completion record present; scheduler accounting lag
+      # Claim-matched completion record present; scheduler accounting lag
       return(list(scheduler = "completed", validation = val))
     }
     if (identical(st, "missing") && isTRUE(val$ok)) {
@@ -316,67 +330,95 @@ recover_orphan_remote_claims <- function() {
 }
 
 recover_local_claims <- function() {
-  recover_orphan_remote_claims()
-  states <- list_claim_states(cfg$state_root, cfg$site)
-  synced <- 0L
-  for (claim in states) {
-    phase <- claim$phase %||% ""
-    if (identical(phase, "synced")) next
-    log_line("recover local claim ", claim$cell_type, " phase=", phase,
-             " claim_id=", claim$claim_id)
+  with_recovery_lock(cfg$state_root, cfg$site, cfg$campaign, {
+    recover_orphan_remote_claims()
+    states <- list_claim_states(cfg$state_root, cfg$site)
+    synced <- 0L
+    for (claim in states) {
+      phase <- claim$phase %||% ""
+      if (identical(phase, "synced")) next
+      # Campaign isolation: ignore foreign campaign claim state
+      if (!is.null(claim$campaign) && nzchar(as.character(claim$campaign)) &&
+          !identical(as.character(claim$campaign), as.character(cfg$campaign))) {
+        next
+      }
+      log_line("recover local claim ", claim$cell_type, " phase=", phase,
+               " claim_id=", claim$claim_id)
 
-    if (!nzchar(as.character(claim$slurm_job_id %||% ""))) {
-      # Interrupted before/during submit: look up by job name
-      jname <- claim$job_name %||% compute_job_name(claim$claim_id)
-      found <- find_slurm_job_by_name(jname)
-      if (!is.na(found) && nzchar(found)) {
-        claim$slurm_job_id <- found
-        claim$phase <- "submitted"
-        save_claim_state(cfg$state_root, claim)
-        update_running_job_id(
-          reg, cfg$campaign, claim$cell_type, claim$claim_id, found,
-          message = "recovered job_id"
-        )
-      } else {
-        # No job exists — submit once
-        if (!isTRUE(verify_remote_claim(reg, cfg$campaign, claim$cell_type, claim$claim_id))) {
-          log_line("ownership lost for unfinished claim ", claim$cell_type, "; skip")
-          claim$phase <- "abandoned"
+      if (!nzchar(as.character(claim$slurm_job_id %||% ""))) {
+        # Interrupted before/during submit: look up by job name
+        jname <- claim$job_name %||% compute_job_name(claim$claim_id)
+        looked <- find_slurm_job_by_name(jname)
+        if (identical(looked$outcome, "uncertain")) {
+          log_line(
+            "scheduler lookup uncertain for ", claim$cell_type,
+            " — NOT resubmitting; will retry next restart"
+          )
+          claim$phase <- "recovery_uncertain"
           save_claim_state(cfg$state_root, claim)
           next
         }
-        sub <- submit_offline_compute(claim)
-        claim$slurm_job_id <- sub$job_id
-        claim$job_name <- sub$job_name
-        claim$phase <- "submitted"
-        claim$submitted_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
-        save_claim_state(cfg$state_root, claim)
-        update_running_job_id(
-          reg, cfg$campaign, claim$cell_type, claim$claim_id, sub$job_id,
-          message = sprintf("submitted %s", sub$job_id)
-        )
-        log_line("submitted recovered compute job ", sub$job_id, " for ", claim$cell_type)
+        if (identical(looked$outcome, "found") && nzchar(looked$job_id %||% "")) {
+          claim$slurm_job_id <- looked$job_id
+          claim$phase <- "submitted"
+          save_claim_state(cfg$state_root, claim)
+          update_running_job_id(
+            reg, cfg$campaign, claim$cell_type, claim$claim_id, looked$job_id,
+            message = "recovered job_id"
+          )
+        } else if (identical(looked$outcome, "absent")) {
+          # Confirmed no job — submit once
+          if (!isTRUE(verify_remote_claim(reg, cfg$campaign, claim$cell_type, claim$claim_id))) {
+            log_line("ownership lost for unfinished claim ", claim$cell_type, "; skip")
+            claim$phase <- "abandoned"
+            save_claim_state(cfg$state_root, claim)
+            next
+          }
+          sub <- submit_offline_compute(claim)
+          claim$slurm_job_id <- sub$job_id
+          claim$job_name <- sub$job_name
+          claim$phase <- "submitted"
+          claim$submitted_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+          save_claim_state(cfg$state_root, claim)
+          update_running_job_id(
+            reg, cfg$campaign, claim$cell_type, claim$claim_id, sub$job_id,
+            message = sprintf("submitted %s", sub$job_id)
+          )
+          log_line("submitted recovered compute job ", sub$job_id, " for ", claim$cell_type)
+        }
+      } else {
+        # Have a job id — if scheduler is unknown, do not treat as failed/resubmit
+        st0 <- slurm_job_status(claim$slurm_job_id)
+        if (identical(st0, "unknown")) {
+          log_line(
+            "scheduler status unknown for job ", claim$slurm_job_id,
+            " — holding claim (no resubmit)"
+          )
+          claim$phase <- "recovery_uncertain"
+          save_claim_state(cfg$state_root, claim)
+          next
+        }
       }
-    }
 
-    wait <- wait_for_compute(claim)
-    ok <- identical(wait$scheduler, "completed") && isTRUE(wait$validation$ok)
-    final_status <- if (ok) "done" else "failed"
-    msg <- if (ok) "ok" else paste(
-      "scheduler=", wait$scheduler,
-      paste(wait$validation$problems %||% "", collapse = "; ")
-    )
-    claim$phase <- "completed"
-    claim$completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
-    save_claim_state(cfg$state_root, claim)
-    upd <- sync_claim_to_github(claim, final_status, msg)
-    log_line(
-      "recovered sync ", claim$cell_type, " -> ", final_status,
-      " ok=", isTRUE(upd$ok)
-    )
-    if (isTRUE(upd$ok)) synced <- synced + 1L
-  }
-  synced
+      wait <- wait_for_compute(claim)
+      ok <- identical(wait$scheduler, "completed") && isTRUE(wait$validation$ok)
+      final_status <- if (ok) "done" else "failed"
+      msg <- if (ok) "ok" else paste(
+        "scheduler=", wait$scheduler,
+        paste(wait$validation$problems %||% "", collapse = "; ")
+      )
+      claim$phase <- "completed"
+      claim$completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+      save_claim_state(cfg$state_root, claim)
+      upd <- sync_claim_to_github(claim, final_status, msg)
+      log_line(
+        "recovered sync ", claim$cell_type, " -> ", final_status,
+        " ok=", isTRUE(upd$ok)
+      )
+      if (isTRUE(upd$ok)) synced <- synced + 1L
+    }
+    synced
+  })
 }
 
 # Optional readiness barrier for concurrent control-plane tests

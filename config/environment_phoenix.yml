@@ -1,0 +1,12 @@
+# Shared Phoenix runtime environment for posteriorHCA (production + pilots).
+# Merged by load_pipeline_config() when site YAML omits environment: fields.
+# Authoritative paths; activation script remains the runtime source of truth.
+
+type: conda
+name: R46_brmDE
+activation: scripts/env/activate_R46_phoenix.sh
+inheritance: export_all
+renviron: scripts/env/Renviron.R46_phoenix
+r_libs: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+cmdstan: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0
+tmpdir: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46

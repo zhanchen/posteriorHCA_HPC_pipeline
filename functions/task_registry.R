@@ -430,19 +430,16 @@ dummy_task_dir <- function(output_root, cell_type) {
 
 #' Independently verifiable dummy outputs (no brms / no H5AD).
 run_dummy_task <- function(cell_type, output_root, claim_id, site,
-                           duration_sec = 45, fail = FALSE) {
+                           duration_sec = 45, fail = FALSE,
+                           campaign = Sys.getenv("POSTERIOR_HCA_CAMPAIGN", unset = "")) {
   outdir <- dummy_task_dir(output_root, cell_type)
   dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   marker <- file.path(outdir, "execution_started.json")
-  jsonlite_write <- function(x, path) {
-    txt <- sprintf(
-      '{"cell_type":"%s","claim_id":"%s","site":"%s","started_at":"%s","pid":%s}\n',
-      cell_type, claim_id, site, .iso_now(), Sys.getpid()
-    )
-    # Minimal JSON without requiring jsonlite for the start marker
-    writeLines(txt, path)
-  }
-  jsonlite_write(NULL, marker)
+  writeLines(sprintf(
+    '{"cell_type":"%s","claim_id":"%s","site":"%s","campaign":"%s","started_at":"%s","pid":%s}\n',
+    cell_type, claim_id, site, campaign, .iso_now(), Sys.getpid()
+  ), marker)
+  if (nzchar(campaign)) writeLines(campaign, file.path(outdir, "campaign_id.txt"))
   if (isTRUE(fail)) {
     writeLines("INTENTIONAL_DUMMY_FAILURE", file.path(outdir, "FAILED.txt"))
     stop("Dummy task intentional failure: ", cell_type, call. = FALSE)
@@ -477,6 +474,7 @@ run_dummy_task <- function(cell_type, output_root, claim_id, site,
     cell_type = cell_type,
     claim_id = claim_id,
     site = site,
+    campaign = campaign,
     completed_at = .iso_now(),
     n_genes = 5L,
     n_samples = 8L,
@@ -487,26 +485,32 @@ run_dummy_task <- function(cell_type, output_root, claim_id, site,
   on.exit(close(con), add = TRUE)
   cat(sprintf(
     paste0(
-      '{"cell_type":"%s","claim_id":"%s","site":"%s","completed_at":"%s",',
+      '{"cell_type":"%s","claim_id":"%s","site":"%s","campaign":"%s","completed_at":"%s",',
       '"n_genes":%d,"n_samples":%d,"pid":%d}\n'
     ),
-    complete$cell_type, complete$claim_id, complete$site, complete$completed_at,
-    complete$n_genes, complete$n_samples, complete$pid
+    complete$cell_type, complete$claim_id, complete$site, complete$campaign,
+    complete$completed_at, complete$n_genes, complete$n_samples, complete$pid
   ), file = con)
   invisible(outdir)
 }
 
 #' Completion validation boundary (dummy Phase 3B; scientific hooks for 3D).
+#' Claim-specific: when claim_id / campaign / site are supplied, the completion
+#' record must match — stale outputs from prior attempts are rejected.
 validate_task_completion <- function(cell_type, output_root,
                                      mode = c("dummy", "scientific"),
-                                     policy = list()) {
+                                     policy = list(),
+                                     claim_id = NULL,
+                                     campaign = NULL,
+                                     site = NULL) {
   mode <- match.arg(mode)
   policy <- modifyList(
     list(
       expected_n_genes = 5L,
       expected_n_samples = 8L,
       require_ref_se = TRUE,
-      allow_partial_genes = FALSE
+      allow_partial_genes = FALSE,
+      require_claim_match = TRUE
     ),
     policy %||% list()
   )
@@ -523,6 +527,53 @@ validate_task_completion <- function(cell_type, output_root,
       }
     }
     if (!length(problems)) {
+      # Claim / campaign / site identity (prevents accepting stale completions)
+      if (isTRUE(policy$require_claim_match) &&
+          (!is.null(claim_id) || !is.null(campaign) || !is.null(site))) {
+        raw <- paste(readLines(file.path(outdir, "dummy_complete.json"), warn = FALSE), collapse = "")
+        get_json_field <- function(txt, key) {
+          pat <- paste0('"', key, '"\\s*:\\s*"([^"]*)"')
+          m <- regexec(pat, txt, perl = TRUE)
+          r <- regmatches(txt, m)
+          if (!length(r) || length(r[[1]]) < 2L) return(NA_character_)
+          r[[1]][[2]]
+        }
+        got_claim <- get_json_field(raw, "claim_id")
+        got_site <- get_json_field(raw, "site")
+        # campaign is optional in older dummy_complete.json — also check start marker
+        if (!is.null(claim_id) && nzchar(as.character(claim_id)) &&
+            !identical(as.character(got_claim), as.character(claim_id))) {
+          problems <- c(
+            problems,
+            sprintf(
+              "claim_id mismatch (complete=%s expected=%s) — stale output rejected",
+              got_claim, claim_id
+            )
+          )
+        }
+        if (!is.null(site) && nzchar(as.character(site)) &&
+            !identical(as.character(got_site), as.character(site))) {
+          problems <- c(
+            problems,
+            sprintf("site mismatch (complete=%s expected=%s)", got_site, site)
+          )
+        }
+        if (!is.null(campaign) && nzchar(as.character(campaign))) {
+          camp_file <- file.path(outdir, "campaign_id.txt")
+          got_camp <- if (file.exists(camp_file)) {
+            trimws(readLines(camp_file, warn = FALSE)[[1L]])
+          } else {
+            get_json_field(raw, "campaign")
+          }
+          if (!is.na(got_camp) && nzchar(got_camp) &&
+              !identical(as.character(got_camp), as.character(campaign))) {
+            problems <- c(
+              problems,
+              sprintf("campaign mismatch (complete=%s expected=%s)", got_camp, campaign)
+            )
+          }
+        }
+      }
       genes <- utils::read.csv(file.path(outdir, "dummy_genes.csv"), stringsAsFactors = FALSE)
       if (!isTRUE(policy$allow_partial_genes) &&
           nrow(genes) < as.integer(policy$expected_n_genes)) {
@@ -659,6 +710,12 @@ slurm_job_status <- function(job_id) {
     system2("squeue", c("-h", "-j", job_id, "-o", "%T"), stdout = TRUE, stderr = FALSE),
     error = function(e) character()
   )
+  sq_status <- attr(sq, "status")
+  if (!is.null(sq_status) && !identical(as.integer(sq_status), 0L) &&
+      !identical(as.integer(sq_status), 1L)) {
+    # Non-zero unexpected exit from squeue → uncertain
+    return("unknown")
+  }
   if (length(sq) && nzchar(sq[[1L]])) {
     st <- toupper(sq[[1L]])
     if (st %in% c("RUNNING", "PENDING", "CONFIGURING", "COMPLETING")) return("running")
@@ -672,6 +729,10 @@ slurm_job_status <- function(job_id) {
     ),
     error = function(e) character()
   )
+  sa_status <- attr(sa, "status")
+  if (!is.null(sa_status) && !identical(as.integer(sa_status), 0L)) {
+    return("unknown")
+  }
   if (!length(sa)) return("unknown")
   # Prefer batch step line if present
   line <- sa[grepl(paste0("^", job_id, "(\\.batch)?\\|"), sa)][1]
@@ -686,13 +747,22 @@ slurm_job_status <- function(job_id) {
   "unknown"
 }
 
+#' Look up a Slurm job by name.
+#' Returns list(outcome = found|absent|uncertain, job_id = ...).
+#' Uncertain must NOT trigger automatic resubmission.
 find_slurm_job_by_name <- function(job_name) {
   sq <- tryCatch(
     system2("squeue", c("-h", "-u", Sys.getenv("USER"), "-n", job_name, "-o", "%i"),
             stdout = TRUE, stderr = FALSE),
-    error = function(e) character()
+    error = function(e) structure(character(), status = 99L)
   )
-  if (length(sq) && nzchar(sq[[1L]])) return(trimws(sq[[1L]]))
+  if (!is.null(attr(sq, "status")) && !identical(as.integer(attr(sq, "status")), 0L) &&
+      !identical(as.integer(attr(sq, "status")), 1L)) {
+    return(list(outcome = "uncertain", job_id = NA_character_, detail = "squeue error"))
+  }
+  if (length(sq) && nzchar(sq[[1L]])) {
+    return(list(outcome = "found", job_id = trimws(sq[[1L]])))
+  }
   sa <- tryCatch(
     system2(
       "sacct",
@@ -700,17 +770,97 @@ find_slurm_job_by_name <- function(job_name) {
         "--format=JobID,State", "-S", "now-2days"),
       stdout = TRUE, stderr = FALSE
     ),
-    error = function(e) character()
+    error = function(e) structure(character(), status = 99L)
   )
-  if (!length(sa)) return(NA_character_)
-  # First bare job id (no .batch)
+  if (!is.null(attr(sa, "status")) && !identical(as.integer(attr(sa, "status")), 0L)) {
+    return(list(outcome = "uncertain", job_id = NA_character_, detail = "sacct error"))
+  }
+  if (!length(sa)) {
+    return(list(outcome = "absent", job_id = NA_character_))
+  }
   for (line in sa) {
     parts <- strsplit(line, "|", fixed = TRUE)[[1L]]
     if (length(parts) >= 1L && !grepl("\\.", parts[[1L]])) {
-      return(parts[[1L]])
+      return(list(outcome = "found", job_id = parts[[1L]]))
     }
   }
-  NA_character_
+  list(outcome = "absent", job_id = NA_character_)
+}
+
+#' Exclusive recovery lock per campaign + coordinator site (prevents dual recover/submit).
+with_recovery_lock <- function(state_root, site, campaign, expr, timeout_sec = 120) {
+  base <- file.path(state_root, site)
+  dir.create(base, recursive = TRUE, showWarnings = FALSE)
+  lock_path <- file.path(base, paste0(".recovery_lock_", campaign))
+  deadline <- Sys.time() + timeout_sec
+  acquired <- FALSE
+  while (Sys.time() < deadline) {
+    # O_EXCL-style: succeed only if file does not already exist
+    if (!file.exists(lock_path)) {
+      ok <- tryCatch({
+        con <- file(lock_path, open = "wt")
+        writeLines(
+          c(as.character(Sys.getpid()), format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")),
+          con
+        )
+        close(con)
+        TRUE
+      }, error = function(e) FALSE)
+      if (isTRUE(ok) && file.exists(lock_path)) {
+        acquired <- TRUE
+        break
+      }
+    } else {
+      age <- difftime(Sys.time(), file.info(lock_path)$mtime, units = "mins")
+      if (is.finite(as.numeric(age)) && as.numeric(age) > 30) {
+        unlink(lock_path)
+        next
+      }
+    }
+    Sys.sleep(2)
+  }
+  if (!acquired) {
+    stop("Could not acquire recovery lock for ", site, "/", campaign, call. = FALSE)
+  }
+  on.exit(unlink(lock_path), add = TRUE)
+  force(expr)
+}
+
+#' Reset a registry campaign. Requires explicit authorisation env flag and
+#' verified absence of running coordinators/jobs for that campaign.
+reset_registry_campaign <- function(reg, campaign,
+                                    cell_types = sprintf("dummy_%02d", 1:10),
+                                    pipeline_commit = "PLACEHOLDER",
+                                    authorise = FALSE,
+                                    confirm_no_running_jobs = FALSE) {
+  if (!isTRUE(authorise) &&
+      !identical(Sys.getenv("POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET"), "1")) {
+    stop(
+      "Campaign reset refused: set POSTERIOR_HCA_AUTHORISE_CAMPAIGN_RESET=1 ",
+      "and pass authorise=TRUE after verifying coordinators/jobs are terminated.",
+      call. = FALSE
+    )
+  }
+  if (!isTRUE(confirm_no_running_jobs)) {
+    stop(
+      "Campaign reset refused: pass confirm_no_running_jobs=TRUE after verifying ",
+      "no coordinators or compute jobs remain for this campaign.",
+      call. = FALSE
+    )
+  }
+  init_registry_scaffold(
+    reg$path,
+    campaign = campaign,
+    cell_types = cell_types,
+    pipeline_commit = pipeline_commit
+  )
+  .git(c("add", file.path("campaigns", campaign)), dir = reg$path)
+  .git_commit(
+    reg$path,
+    sprintf("authorised reset campaign %s", campaign),
+    check = FALSE
+  )
+  push_ff(reg)
 }
 
 compute_job_name <- function(claim_id) {
