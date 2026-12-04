@@ -14,7 +14,6 @@ source scripts/env/activate_R46_phoenix.sh   # Phoenix reference environment
 
 # 1) Verify this host can participate
 Rscript scripts/check_environment.R --config config/phoenix.yml
-# For a full deployment gate (MD5, smoke jobs, registry write): add --full
 
 # 2a) Registry-driven run (control plane with GitHub access)
 Rscript distributed_run.R --config config/phoenix.yml
@@ -23,9 +22,11 @@ Rscript distributed_run.R --config config/phoenix.yml
 Rscript batch_run.R --config config/phoenix.yml --cell-type plasma
 ```
 
-Canonical input and private registry access are provided by maintainers
-(`config/input_dataset.yml`, `config/registry.yml`). Site paths and scheduler
-settings live in `config/<site>.yml`.
+Configuration comes from YAML: `config/phoenix.yml` (site paths / scheduler),
+`config/registry.yml` (GitHub registry; default queue `production`), and
+`config/input_dataset.yml` (canonical input identity). Use
+`POSTERIOR_HCA_QUEUE=testing` or `--queue testing` for the testing queue.
+Concurrent coordinators on one host need distinct `POSTERIOR_HCA_SITE` labels.
 
 New HPC deployment: [docs/deployment.md](docs/deployment.md).
 
@@ -33,23 +34,21 @@ New HPC deployment: [docs/deployment.md](docs/deployment.md).
 
 | Command | Role |
 |---------|------|
-| `check_environment.R` | Checks software, paths, input identity, scheduler, and (with `--full`) deployment readiness |
-| `distributed_run.R` | Claims the next pending cell type from GitHub, submits offline `batch_run` via Slurm, updates registry status, continues |
-| `batch_run.R` | Builds and runs the targets pipeline for one (or more) explicit `--cell-type` values |
+| `check_environment.R` | Checks software, paths, input identity, scheduler, and registry access |
+| `distributed_run.R` | Claims the next pending cell type (lowest attempt), submits offline `batch_run` via Slurm, updates `tasks.csv` + `log.csv`, continues |
+| `batch_run.R` | Builds and runs the targets pipeline for explicit `--cell-type` values |
 
-Campaign seeding and GitHub registry setup are **maintainer / one-time deployment** steps, not routine startup. Concurrent coordinators on one host should set distinct `POSTERIOR_HCA_SITE` labels.
-
-## Outputs and monitoring
+## Outputs
 
 - Scientific stores: `<output.root>/<version_prefix>_<cell>/_targets`
-- Registry tasks: `campaigns/<campaign>/tasks.csv` in the private registry repo
-- Coordinator logs: `<registry.output_root>/coordinator_logs/`
+- Registry: `production/` or `testing/` (`tasks.csv`, `log.csv`) in the private registry repo
+- Coordinator state / Slurm logs: `<registry.state_root>/`
 
 ## Limitations
 
 - Phoenix is the validated reference site. Pawsey/Gadi templates are unvalidated; PBS is unsupported.
-- End-to-end registry → Slurm → scientific `batch_run` completion has **not** been production-validated after this interface simplification; treat first campaigns as supervised.
-- Historical pilots, dummy orchestration scripts, and phase reports remain in the repository for reference but are not part of the production startup path.
+- End-to-end registry → Slurm → scientific `batch_run` has not been production-validated after the queue-schema cutover; supervise the first run.
+- Failed tasks return to `pending` until the third failed attempt, then remain `failed`.
 
 ## Model (locked in `dynamic_tar_script.R`)
 

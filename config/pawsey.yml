@@ -28,7 +28,7 @@ tmpdir: <PLACEHOLDER_TMPDIR>
 
 manifest: config/cell_type_manifest.csv
 
-# Shared URL/branch/campaign: config/registry.yml. Fill site-local paths when known.
+# Shared URL/branch/queue: config/registry.yml. Fill site-local paths when known.
 registry:
   clone_root: <PLACEHOLDER_REGISTRY_CLONE_ROOT>
   state_root: <PLACEHOLDER_COORDINATOR_STATE_ROOT>
@@ -36,7 +36,6 @@ registry:
   compute_slurm: scripts/scientific_compute.slurm
 
 verification:
-  result_path: <PLACEHOLDER_VERIFICATION_JSON>
   checksum_cache: <PLACEHOLDER_CHECKSUM_CACHE>
 
 slurm:

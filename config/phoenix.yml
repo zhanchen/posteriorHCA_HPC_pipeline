@@ -1,7 +1,7 @@
-# Phoenix production campaign — HPC / campaign settings only.
+# Phoenix site settings.
 # Production controller resource defaults are defined once in dynamic_tar_script.R.
-# Shared registry: config/registry.yml. Shared input identity: config/input_dataset.yml.
-# No controllers: section — all values use R defaults.
+# Shared registry: config/registry.yml (queue defaults to production).
+# Shared input identity: config/input_dataset.yml.
 
 site: phoenix
 scheduler: slurm
@@ -31,7 +31,7 @@ tmpdir: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
 
 manifest: config/cell_type_manifest.csv
 
-# Site-local registry paths (shared URL/branch/campaign: config/registry.yml).
+# Site-local registry paths (shared URL/branch/queue: config/registry.yml).
 # Control plane uses GitHub from a network-enabled login/workflow node.
 # Compute jobs stay offline and never touch the registry remote.
 registry:
@@ -41,9 +41,8 @@ registry:
   output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A
   compute_slurm: scripts/scientific_compute.slurm
 
-# Deployment verification artefact (written by check_environment.R --full).
+# Optional checksum cache for input MD5 reuse during check_environment.R.
 verification:
-  result_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_verification.json
   checksum_cache: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/input_checksum_cache.json
 
 # Complete Slurm script block passed to crew_options_slurm(script_lines=).

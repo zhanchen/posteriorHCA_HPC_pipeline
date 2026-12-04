@@ -13,7 +13,7 @@ default_pipeline_root_reg <- function() {
 
 #' @param pipeline_root Repository root.
 #' @param site_config_path Optional site YAML (e.g. config/phoenix.yml).
-#' @param overrides Named list from CLI/env (url, branch, campaign, clone_dir, …).
+#' @param overrides Named list from CLI/env (url, branch, queue, clone_dir, …).
 load_registry_config <- function(pipeline_root = NULL,
                                  site_config_path = NULL,
                                  overrides = list()) {
@@ -43,7 +43,7 @@ load_registry_config <- function(pipeline_root = NULL,
 
   env_url <- Sys.getenv("POSTERIOR_HCA_REGISTRY_URL", unset = "")
   env_dir <- Sys.getenv("POSTERIOR_HCA_REGISTRY_DIR", unset = "")
-  env_campaign <- Sys.getenv("POSTERIOR_HCA_CAMPAIGN", unset = "")
+  env_queue <- Sys.getenv("POSTERIOR_HCA_QUEUE", unset = "")
   env_site <- Sys.getenv("POSTERIOR_HCA_SITE", unset = "")
   env_state <- Sys.getenv("POSTERIOR_HCA_STATE_ROOT", unset = "")
   env_out <- Sys.getenv("POSTERIOR_HCA_OUTPUT_ROOT", unset = "")
@@ -58,13 +58,20 @@ load_registry_config <- function(pipeline_root = NULL,
     dirname(pipeline_root), "NEW_CELL_TYPE_V2A"
   )
 
+  queue <- shared$queue %||% "production"
+  # Accept legacy campaign key only as a fallback for older site YAML.
+  if (identical(queue, "production") && !is.null(shared$campaign) &&
+      identical(as.character(shared$campaign), "testing")) {
+    queue <- "testing"
+  }
+
   cfg <- list(
     pipeline_root = pipeline_root,
     shared_config_path = shared_path,
     site_config_path = site_config_path,
     url = shared$url,
     branch = shared$branch %||% "main",
-    campaign = shared$campaign %||% "test",
+    queue = queue,
     site = site,
     clone_root = site_reg$clone_root %||% default_clone_root,
     clone_dir = site_reg$clone_dir %||% NULL,
@@ -75,7 +82,7 @@ load_registry_config <- function(pipeline_root = NULL,
   )
 
   if (nzchar(env_url)) cfg$url <- env_url
-  if (nzchar(env_campaign)) cfg$campaign <- env_campaign
+  if (nzchar(env_queue)) cfg$queue <- env_queue
   if (nzchar(env_site)) cfg$site <- env_site
   if (nzchar(env_state)) cfg$state_root <- env_state
   if (nzchar(env_out)) cfg$output_root <- env_out
@@ -88,6 +95,11 @@ load_registry_config <- function(pipeline_root = NULL,
     }
   }
 
+  cfg$queue <- tolower(as.character(cfg$queue %||% "production"))
+  if (!cfg$queue %in% c("production", "testing")) {
+    stop("registry queue must be production or testing, got: ", cfg$queue, call. = FALSE)
+  }
+
   if (is.null(cfg$clone_dir) || !nzchar(as.character(cfg$clone_dir))) {
     site_lab <- cfg$site %||% "site"
     cfg$clone_dir <- file.path(
@@ -98,7 +110,6 @@ load_registry_config <- function(pipeline_root = NULL,
 
   cfg$url <- as.character(cfg$url)
   cfg$branch <- as.character(cfg$branch)
-  cfg$campaign <- as.character(cfg$campaign)
   cfg$site <- as.character(cfg$site %||% "unknown")
   cfg$clone_root <- normalizePath(cfg$clone_root, winslash = "/", mustWork = FALSE)
   cfg$clone_dir <- normalizePath(cfg$clone_dir, winslash = "/", mustWork = FALSE)

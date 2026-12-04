@@ -1,12 +1,11 @@
 #!/usr/bin/env Rscript
-# Control-plane coordinator: claim cell types from GitHub, submit offline
+# Control-plane coordinator: claim from GitHub registry, submit offline
 # scientific compute (batch_run via Slurm), sync registry status.
 #
 #   Rscript distributed_run.R --config config/phoenix.yml
 #
-# Site YAML + config/registry.yml supply paths, campaign and compute script.
-# Optional: POSTERIOR_HCA_SITE for a unique coordinator label when several
-# processes share one host (defaults to site: from YAML).
+# Queue defaults to production/ from config/registry.yml.
+# Job IDs stay in local claim state only.
 
 resolve_pipeline_root <- function() {
   args <- commandArgs(trailingOnly = FALSE)
@@ -22,7 +21,6 @@ Sys.setenv(POSTERIOR_HCA_PIPELINE_ROOT = pipeline_root)
 source(file.path(pipeline_root, "functions", "task_registry.R"))
 source(file.path(pipeline_root, "functions", "load_registry_config.R"))
 source(file.path(pipeline_root, "functions", "load_pipeline_config.R"))
-source(file.path(pipeline_root, "functions", "deployment_verification.R"))
 
 `%||%` <- function(a, b) if (!is.null(a) && length(a)) a else b
 
@@ -30,6 +28,7 @@ parse_args <- function(argv) {
   out <- list(
     config = file.path(pipeline_root, "config", "phoenix.yml"),
     site = Sys.getenv("POSTERIOR_HCA_SITE", unset = ""),
+    queue = Sys.getenv("POSTERIOR_HCA_QUEUE", unset = ""),
     poll_seconds = 30,
     authorise_recovery = FALSE,
     recover_cell_type = NULL,
@@ -45,6 +44,8 @@ parse_args <- function(argv) {
       i <- i + 1L; out$config <- argv[[i]]
     } else if (a == "--site") {
       i <- i + 1L; out$site <- argv[[i]]
+    } else if (a == "--queue") {
+      i <- i + 1L; out$queue <- argv[[i]]
     } else if (a == "--poll-seconds") {
       i <- i + 1L; out$poll_seconds <- as.numeric(argv[[i]])
     } else if (a == "--authorise-recovery") {
@@ -64,6 +65,7 @@ parse_args <- function(argv) {
 print_help <- function() {
   cat("distributed_run.R — registry coordinator (offline scientific compute)\n\n")
   cat("  --config PATH   Site YAML (default config/phoenix.yml)\n")
+  cat("  --queue NAME    production (default) or testing\n")
   cat("  --site NAME     Coordinator label (default: YAML site: / POSTERIOR_HCA_SITE)\n")
   cat("  --authorise-recovery --recover-cell-type X --recover-claim-id ID\n")
 }
@@ -85,25 +87,34 @@ site_pipe_cfg <- load_pipeline_config(site_config, validate = FALSE)
 cfg <- load_registry_config(
   pipeline_root = pipeline_root,
   site_config_path = site_config,
-  overrides = list(site = args$site)
+  overrides = list(site = args$site, queue = args$queue)
 )
 if (!nzchar(cfg$site) || identical(cfg$site, "unknown") || identical(cfg$site, "NA")) {
   cfg$site <- as.character(site_pipe_cfg$site %||% "site")
 }
 
-gate <- require_deployment_verification(
-  site_pipe_cfg,
-  pipeline_root,
-  registry = list(url = cfg$url, branch = cfg$branch, campaign = cfg$campaign)
-)
-cat("deployment_verification: PASS fingerprint=", gate$fingerprint, "\n", sep = "")
+activation <- as.character(site_pipe_cfg$environment$activation %||% "")
+if (!nzchar(activation)) {
+  stop("environment.activation missing in site YAML", call. = FALSE)
+}
+if (!grepl("^/", activation)) {
+  activation <- file.path(pipeline_root, activation)
+}
+activation <- normalizePath(activation, winslash = "/", mustWork = TRUE)
+
+slurm_account <- as.character(site_pipe_cfg$slurm_account %||% "")
+slurm_partition <- as.character(site_pipe_cfg$slurm_partition %||% "")
+if (!nzchar(slurm_account) || identical(slurm_account, "NA")) {
+  stop("slurm.account missing in site YAML", call. = FALSE)
+}
 
 cat("distributed_run start\n")
 cat("  host:", Sys.info()[["nodename"]], "\n")
 cat("  config:", site_config, "\n")
 cat("  site:", cfg$site, "\n")
-cat("  campaign:", cfg$campaign, "\n")
+cat("  queue:", cfg$queue, "\n")
 cat("  compute_slurm:", cfg$compute_slurm, "\n")
+cat("  slurm.account:", slurm_account, "\n")
 
 Sys.setenv(POSTERIOR_HCA_REGISTRY_URL = "")
 
@@ -115,7 +126,7 @@ if (isTRUE(args$authorise_recovery)) {
     stop("Recovery requires --recover-cell-type and --recover-claim-id", call. = FALSE)
   }
   res <- authorised_release_running(
-    reg, cfg$campaign, args$recover_cell_type, args$recover_claim_id,
+    reg, cfg$queue, args$recover_cell_type, args$recover_claim_id,
     termination_verified = TRUE,
     message = sprintf("authorised recovery by %s", cfg$site)
   )
@@ -125,8 +136,10 @@ if (isTRUE(args$authorise_recovery)) {
 
 dir.create(cfg$output_root, recursive = TRUE, showWarnings = FALSE)
 dir.create(cfg$state_root, recursive = TRUE, showWarnings = FALSE)
-log_dir <- file.path(cfg$output_root, "coordinator_logs")
+log_dir <- file.path(cfg$state_root, cfg$site, "coordinator_logs")
 dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+slurm_log_dir <- file.path(cfg$state_root, cfg$site, "slurm_logs")
+dir.create(slurm_log_dir, recursive = TRUE, showWarnings = FALSE)
 exec_log <- file.path(
   log_dir,
   sprintf("control_%s_%s.log", cfg$site, format(Sys.time(), "%Y%m%d%H%M%S"))
@@ -145,44 +158,51 @@ submit_scientific_compute <- function(claim) {
   if (!file.exists(slurm_script)) {
     stop("Compute Slurm script missing: ", slurm_script, call. = FALSE)
   }
-  # Cell-type labels must not contain commas (sbatch --export delimiter).
-  if (grepl(",", claim$cell_type, fixed = TRUE)) {
-    stop("cell_type contains comma; cannot pass via sbatch --export: ", claim$cell_type,
-         call. = FALSE)
-  }
   jname <- compute_job_name(claim$claim_id)
-  export_spec <- paste0(
-    "ALL,",
-    "POSTERIOR_HCA_CELL_TYPE=", claim$cell_type, ",",
-    "POSTERIOR_HCA_CLAIM_ID=", claim$claim_id, ",",
-    "POSTERIOR_HCA_SITE=", cfg$site, ",",
-    "POSTERIOR_HCA_CAMPAIGN=", cfg$campaign, ",",
-    "POSTERIOR_HCA_SITE_CONFIG=", site_config, ",",
-    "POSTERIOR_HCA_PIPELINE_ROOT=", pipeline_root
+  env_path <- file.path(
+    claim_state_dir(cfg$state_root, cfg$site, claim$claim_id),
+    "claim.env"
   )
-  out <- system2(
-    "sbatch",
-    c("--parsable", paste0("--job-name=", jname), paste0("--export=", export_spec), slurm_script),
-    stdout = TRUE,
-    stderr = TRUE
+  write_claim_env_file(env_path, list(
+    POSTERIOR_HCA_CELL_TYPE = claim$cell_type,
+    POSTERIOR_HCA_CLAIM_ID = claim$claim_id,
+    POSTERIOR_HCA_SITE = cfg$site,
+    POSTERIOR_HCA_QUEUE = cfg$queue,
+    POSTERIOR_HCA_SITE_CONFIG = site_config,
+    POSTERIOR_HCA_PIPELINE_ROOT = pipeline_root,
+    POSTERIOR_HCA_ACTIVATION = activation
+  ))
+  sbatch_args <- c(
+    "--parsable",
+    paste0("--job-name=", jname),
+    paste0("--account=", slurm_account),
+    paste0("--output=", file.path(slurm_log_dir, "scientific_%j.out")),
+    paste0("--error=", file.path(slurm_log_dir, "scientific_%j.err")),
+    paste0("--export=ALL,POSTERIOR_HCA_CLAIM_ENV=", env_path)
   )
+  if (nzchar(slurm_partition) && !identical(slurm_partition, "NA")) {
+    sbatch_args <- c(sbatch_args, paste0("--partition=", slurm_partition))
+  }
+  sbatch_args <- c(sbatch_args, slurm_script)
+  out <- system2("sbatch", sbatch_args, stdout = TRUE, stderr = TRUE)
   status <- attr(out, "status") %||% 0L
   if (!identical(as.integer(status), 0L)) {
     stop("sbatch failed: ", paste(out, collapse = "\n"), call. = FALSE)
   }
-  list(job_id = sub(";.*$", "", trimws(out[[1L]])), job_name = jname)
+  list(job_id = sub(";.*$", "", trimws(out[[1L]])), job_name = jname, env_path = env_path)
 }
 
-sync_claim_to_github <- function(claim, final_status, message) {
-  upd <- update_task_status(
-    reg, cfg$campaign, claim$cell_type, claim$claim_id,
-    status = final_status,
+sync_claim_to_github <- function(claim, outcome, message) {
+  upd <- complete_claim(
+    reg, cfg$queue, claim$cell_type, claim$claim_id,
+    outcome = outcome,
     message = message
   )
   claim$phase <- if (isTRUE(upd$ok)) "synced" else "sync_pending"
-  claim$final_status <- final_status
+  claim$final_status <- outcome
+  claim$task_status <- upd$task_status %||% ""
   claim$sync_message <- message
-  claim$synced_at <- if (isTRUE(upd$ok)) format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z") else ""
+  claim$synced_at <- if (isTRUE(upd$ok)) .utc_now() else ""
   save_claim_state(cfg$state_root, claim)
   upd
 }
@@ -203,14 +223,18 @@ wait_for_compute <- function(claim) {
 
 recover_orphan_remote_claims <- function() {
   tasks <- tryCatch(
-    remote_tasks_snapshot(reg, cfg$campaign),
+    remote_tasks_snapshot(reg, cfg$queue),
     error = function(e) {
       log_line("orphan scan fetch failed: ", conditionMessage(e))
       NULL
     }
   )
   if (is.null(tasks)) return(invisible(NULL))
-  ours <- tasks[tasks$status == "running" & tasks$site == cfg$site & nzchar(tasks$claim_id), , drop = FALSE]
+  ours <- tasks[
+    tasks$status == "running" & tasks$site == cfg$site & nzchar(tasks$claim_id),
+    ,
+    drop = FALSE
+  ]
   for (i in seq_len(nrow(ours))) {
     row <- ours[i, , drop = FALSE]
     if (!is.null(load_claim_state(cfg$state_root, cfg$site, row$claim_id[[1L]]))) next
@@ -219,31 +243,44 @@ recover_orphan_remote_claims <- function() {
       cell_type = row$cell_type[[1L]],
       claim_id = row$claim_id[[1L]],
       site = cfg$site,
-      campaign = cfg$campaign,
+      queue = cfg$queue,
       attempt = as.integer(row$attempt[[1L]] %||% 1L),
       phase = "claimed",
-      slurm_job_id = as.character(row$job_id[[1L]] %||% ""),
+      slurm_job_id = "",
       job_name = compute_job_name(row$claim_id[[1L]]),
       output_root = cfg$output_root,
-      claimed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+      claimed_at = .utc_now()
     ))
   }
   invisible(NULL)
 }
 
 recover_local_claims <- function() {
-  with_recovery_lock(cfg$state_root, cfg$site, cfg$campaign, {
+  with_recovery_lock(cfg$state_root, cfg$site, cfg$queue, {
     recover_orphan_remote_claims()
     synced <- 0L
     for (claim in list_claim_states(cfg$state_root, cfg$site)) {
       phase <- claim$phase %||% ""
-      if (phase %in% c("synced", "completed")) next
-      if (!is.null(claim$campaign) && nzchar(as.character(claim$campaign)) &&
-          !identical(as.character(claim$campaign), as.character(cfg$campaign))) {
+      # Only fully synced claims are finished; completed/sync_pending must sync.
+      if (identical(phase, "synced")) next
+      if (!is.null(claim$queue) && nzchar(as.character(claim$queue)) &&
+          !identical(as.character(claim$queue), as.character(cfg$queue))) {
         next
       }
-      log_line("recover local claim ", claim$cell_type, " phase=", phase,
-               " claim_id=", claim$claim_id)
+      log_line(
+        "recover local claim ", claim$cell_type, " phase=", phase,
+        " claim_id=", claim$claim_id
+      )
+
+      if (phase %in% c("completed", "sync_pending")) {
+        outcome <- claim$final_status %||% "failed"
+        if (!outcome %in% c("done", "failed")) outcome <- "failed"
+        upd <- sync_claim_to_github(
+          claim, outcome, claim$sync_message %||% "recovery sync"
+        )
+        if (isTRUE(upd$ok)) synced <- synced + 1L
+        next
+      }
 
       if (!nzchar(as.character(claim$slurm_job_id %||% ""))) {
         looked <- find_slurm_job_by_name(claim$job_name %||% compute_job_name(claim$claim_id))
@@ -256,26 +293,31 @@ recover_local_claims <- function() {
           claim$slurm_job_id <- looked$job_id
           claim$phase <- "submitted"
           save_claim_state(cfg$state_root, claim)
-          update_running_job_id(
-            reg, cfg$campaign, claim$cell_type, claim$claim_id, looked$job_id,
-            message = "recovered job_id"
-          )
         } else if (identical(looked$outcome, "absent")) {
-          if (!isTRUE(verify_remote_claim(reg, cfg$campaign, claim$cell_type, claim$claim_id))) {
+          if (!isTRUE(verify_remote_claim(reg, cfg$queue, claim$cell_type, claim$claim_id))) {
             claim$phase <- "abandoned"
             save_claim_state(cfg$state_root, claim)
             next
           }
-          sub <- submit_scientific_compute(claim)
+          sub <- tryCatch(
+            submit_scientific_compute(claim),
+            error = function(e) {
+              log_line("recovery sbatch error: ", conditionMessage(e))
+              NULL
+            }
+          )
+          if (is.null(sub)) {
+            upd <- sync_claim_to_github(
+              claim, "failed", "sbatch failed during recovery"
+            )
+            if (isTRUE(upd$ok)) synced <- synced + 1L
+            next
+          }
           claim$slurm_job_id <- sub$job_id
           claim$job_name <- sub$job_name
           claim$phase <- "submitted"
-          claim$submitted_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+          claim$submitted_at <- .utc_now()
           save_claim_state(cfg$state_root, claim)
-          update_running_job_id(
-            reg, cfg$campaign, claim$cell_type, claim$claim_id, sub$job_id,
-            message = sprintf("submitted %s", sub$job_id)
-          )
         }
       } else if (identical(slurm_job_status(claim$slurm_job_id), "unknown")) {
         claim$phase <- "recovery_uncertain"
@@ -284,11 +326,12 @@ recover_local_claims <- function() {
       }
 
       wait <- wait_for_compute(claim)
-      final_status <- if (isTRUE(wait$ok)) "done" else "failed"
+      outcome <- if (isTRUE(wait$ok)) "done" else "failed"
       claim$phase <- "completed"
-      claim$completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+      claim$final_status <- outcome
+      claim$completed_at <- .utc_now()
       save_claim_state(cfg$state_root, claim)
-      upd <- sync_claim_to_github(claim, final_status, paste0("scheduler=", wait$scheduler))
+      upd <- sync_claim_to_github(claim, outcome, paste0("scheduler=", wait$scheduler))
       if (isTRUE(upd$ok)) synced <- synced + 1L
     }
     synced
@@ -299,7 +342,7 @@ n_done <- recover_local_claims()
 
 repeat {
   claim <- tryCatch(
-    claim_pending_task(reg, cfg$campaign, site = cfg$site, job_id = ""),
+    claim_pending_task(reg, cfg$queue, site = cfg$site),
     error = function(e) {
       log_line("claim error: ", conditionMessage(e))
       if (grepl("Connection reset|timed out|Could not read from remote|kex_exchange",
@@ -316,14 +359,17 @@ repeat {
     log_line("no pending tasks; clean exit")
     break
   }
-  log_line("claimed ", claim$cell_type, " claim_id=", claim$claim_id)
+  log_line(
+    "claimed ", claim$cell_type, " claim_id=", claim$claim_id,
+    " attempt=", claim$attempt
+  )
 
   owned <- tryCatch(
-    verify_remote_claim(reg, cfg$campaign, claim$cell_type, claim$claim_id),
+    verify_remote_claim(reg, cfg$queue, claim$cell_type, claim$claim_id),
     error = function(e) {
       Sys.sleep(8)
       tryCatch(
-        verify_remote_claim(reg, cfg$campaign, claim$cell_type, claim$claim_id),
+        verify_remote_claim(reg, cfg$queue, claim$cell_type, claim$claim_id),
         error = function(e2) NA
       )
     }
@@ -331,10 +377,10 @@ repeat {
   if (is.na(owned)) {
     save_claim_state(cfg$state_root, list(
       cell_type = claim$cell_type, claim_id = claim$claim_id, site = cfg$site,
-      campaign = cfg$campaign, attempt = claim$attempt, phase = "claimed",
+      queue = cfg$queue, attempt = claim$attempt, phase = "claimed",
       slurm_job_id = "", job_name = compute_job_name(claim$claim_id),
       output_root = cfg$output_root,
-      claimed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+      claimed_at = .utc_now()
     ))
     next
   }
@@ -347,14 +393,14 @@ repeat {
     cell_type = claim$cell_type,
     claim_id = claim$claim_id,
     site = cfg$site,
-    campaign = cfg$campaign,
+    queue = cfg$queue,
     attempt = claim$attempt,
     phase = "claimed",
     slurm_job_id = "",
     job_name = compute_job_name(claim$claim_id),
     output_root = cfg$output_root,
     site_config = site_config,
-    claimed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+    claimed_at = .utc_now()
   )
   save_claim_state(cfg$state_root, local)
 
@@ -362,33 +408,46 @@ repeat {
     submit_scientific_compute(local),
     error = function(e) {
       log_line("sbatch error: ", conditionMessage(e))
-      NULL
+      conditionMessage(e)
     }
   )
-  if (is.null(sub)) {
-    log_line("submit failed; local state kept for restart")
+  if (is.character(sub)) {
+    # Submission failed after a successful claim — record failed attempt.
+    local$phase <- "completed"
+    local$final_status <- "failed"
+    local$sync_message <- paste("sbatch failed:", sub)
+    local$completed_at <- .utc_now()
+    save_claim_state(cfg$state_root, local)
+    upd <- sync_claim_to_github(local, "failed", local$sync_message)
+    if (isTRUE(upd$ok)) {
+      log_line("recorded sbatch failure for ", local$cell_type,
+               " task_status=", upd$task_status)
+      n_done <- n_done + 1L
+    } else {
+      log_line("GitHub status update pending after sbatch failure for ", local$cell_type)
+    }
     next
   }
 
   local$slurm_job_id <- sub$job_id
   local$job_name <- sub$job_name
   local$phase <- "submitted"
-  local$submitted_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  local$submitted_at <- .utc_now()
   save_claim_state(cfg$state_root, local)
-  update_running_job_id(
-    reg, cfg$campaign, local$cell_type, local$claim_id, sub$job_id,
-    message = sprintf("submitted %s", sub$job_id)
-  )
   log_line("submitted scientific job ", sub$job_id, " cell=", local$cell_type)
 
   wait <- wait_for_compute(local)
-  final_status <- if (isTRUE(wait$ok)) "done" else "failed"
+  outcome <- if (isTRUE(wait$ok)) "done" else "failed"
   local$phase <- "completed"
-  local$completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  local$final_status <- outcome
+  local$completed_at <- .utc_now()
   save_claim_state(cfg$state_root, local)
-  upd <- sync_claim_to_github(local, final_status, paste0("scheduler=", wait$scheduler))
+  upd <- sync_claim_to_github(local, outcome, paste0("scheduler=", wait$scheduler))
   if (isTRUE(upd$ok)) {
-    log_line("remote status -> ", final_status, " for ", local$cell_type)
+    log_line(
+      "remote status -> ", outcome, " task=", upd$task_status,
+      " for ", local$cell_type
+    )
     n_done <- n_done + 1L
   } else {
     log_line("GitHub status update pending for ", local$cell_type)

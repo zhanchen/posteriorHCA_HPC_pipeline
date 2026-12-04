@@ -1,12 +1,11 @@
 # Shared GitHub task-registry settings (all HPC sites).
 # Site-local clone/state/output paths live in config/<site>.yml under registry:.
-# CLI / environment overrides remain available for tests.
 
 url: git@github.com:zhanchen/posteriorHCA_registry.git
 branch: main
-campaign: test
+queue: production
 
 notes:
+  - Queues are production/ and testing/ (tasks.csv + log.csv each).
   - Coordination metadata only; no scientific objects.
-  - Control plane (login/workflow node with GitHub egress) claims and updates.
-  - Compute jobs must run offline and must not access GitHub.
+  - Control plane claims and updates; compute jobs stay offline.

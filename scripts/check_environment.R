@@ -146,7 +146,7 @@ cat("role:", role, "\n")
 cat("mode:", if (full_mode) "full" else "lightweight", "\n")
 if (!is.null(reg_cfg)) {
   cat("registry.url:", reg_cfg$url, "\n")
-  cat("registry.campaign:", reg_cfg$campaign, "\n")
+  cat("registry.queue:", reg_cfg$queue, "\n")
 }
 is_login <- grepl("log", Sys.info()[["nodename"]], ignore.case = TRUE)
 if (identical(role, "control")) {
@@ -227,7 +227,7 @@ if (is.null(cfg)) {
   if (!is.null(reg_cfg)) {
     record(
       "registry_config", "PASS",
-      sprintf("url=%s branch=%s campaign=%s", reg_cfg$url, reg_cfg$branch, reg_cfg$campaign),
+      sprintf("url=%s branch=%s queue=%s", reg_cfg$url, reg_cfg$branch, reg_cfg$queue),
       mandatory = TRUE
     )
   } else {
@@ -1035,10 +1035,20 @@ if (identical(role, "compute")) {
       ok_write <- tryCatch({
         reg <- open_registry(registry_url, registry_dir)
         registry_fetch(reg)
+        # Confirm new queue layout without touching tasks.csv / log.csv.
+        need <- c(
+          "production/tasks.csv", "production/log.csv",
+          "testing/tasks.csv", "testing/log.csv"
+        )
+        missing <- need[!file.exists(file.path(reg$path, need))]
+        if (length(missing)) {
+          stop("registry missing required files: ", paste(missing, collapse = ", "))
+        }
         probe <- sprintf("envcheck_%s", format(Sys.time(), "%Y%m%d%H%M%S"))
-        note <- file.path(reg$path, "campaigns", "test", "env_write_probes.txt")
+        note <- file.path(reg$path, "testing", "env_write_probes.txt")
+        dir.create(dirname(note), recursive = TRUE, showWarnings = FALSE)
         cat(probe, "\n", file = note, sep = "", append = TRUE)
-        .git(c("add", "campaigns/test/env_write_probes.txt"), dir = reg$path)
+        .git(c("add", "testing/env_write_probes.txt"), dir = reg$path)
         .git_commit(reg$path, paste("env write probe", probe))
         push <- push_ff(reg)
         if (!isTRUE(push$ok) && !isTRUE(push$uncertain)) {
@@ -1046,7 +1056,7 @@ if (identical(role, "compute")) {
         }
         registry_fetch(reg)
         note2 <- trimws(readLines(
-          file.path(reg$path, "campaigns", "test", "env_write_probes.txt"),
+          file.path(reg$path, "testing", "env_write_probes.txt"),
           warn = FALSE
         ))
         if (!probe %in% note2) stop("probe not found after fetch")
@@ -1058,7 +1068,7 @@ if (identical(role, "compute")) {
       if (isTRUE(ok_write)) {
         record(
           "registry_write", "PASS",
-          "commit+push to campaigns/test/env_write_probes.txt",
+          "queue layout ok; commit+push testing/env_write_probes.txt",
           mandatory = TRUE
         )
       }
@@ -1105,101 +1115,13 @@ if (full_mode && any(mandatory_untested)) {
   n_fail <- n_fail + sum(mandatory_untested)
 }
 
-overall <- if (n_fail > 0) "FAIL" else "PASS"
-software_versions <- list(
-  R = as.character(getRversion()),
-  brms = pkg_ver("brms"),
-  cmdstanr = pkg_ver("cmdstanr"),
-  brmDE = pkg_ver("brmDE"),
-  CmdStan = tryCatch(as.character(cmdstanr::cmdstan_version()), error = function(e) NA_character_)
-)
-
-# Never emit a full PASS artefact when --skip-md5 was used
 if (full_mode && skip_md5) {
-  overall <- "FAIL"
   n_fail <- max(n_fail, 1L)
-}
-
-if (!is.null(cfg) && requireNamespace("jsonlite", quietly = TRUE) &&
-    requireNamespace("digest", quietly = TRUE)) {
-  fi_now <- tryCatch(file.info(cfg$input_h5ad), error = function(e) NULL)
-  registry_info <- list(
-    url = reg_cfg$url %||% registry_url,
-    branch = reg_cfg$branch %||% NA_character_,
-    campaign = reg_cfg$campaign %||% NA_character_
-  )
-  input_identity <- list(
-    size_bytes = if (!is.null(fi_now)) as.numeric(fi_now$size) else NA_real_,
-    mtime = if (!is.null(fi_now)) as.character(fi_now$mtime) else NA_character_,
-    md5 = observed_md5 %||% dataset_manifest$md5 %||% NA_character_
-  )
-  fp <- tryCatch(
-    config_fingerprint(
-      cfg,
-      dataset_manifest %||% list(),
-      pipeline_commit,
-      registry = registry_info,
-      software_versions = software_versions,
-      input_identity = input_identity
-    ),
-    error = function(e) NA_character_
-  )
-  ver_obj <- list(
-    schema_version = 2L,
-    artefact_kind = "site_local_deployment_verification",
-    site = cfg$site %||% NA_character_,
-    role = role,
-    mode = if (full_mode) "full" else "lightweight",
-    skip_md5 = isTRUE(skip_md5),
-    overall_status = overall,
-    timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
-    host = Sys.info()[["nodename"]],
-    pipeline_root = pipeline_root,
-    pipeline_commit = pipeline_commit %||% NA_character_,
-    config_path = cfg$config_path,
-    config_fingerprint = fp,
-    scheduler = list(
-      type = cfg$scheduler %||% "slurm",
-      account = cfg$slurm_account %||% NA_character_,
-      partition = cfg$slurm_partition %||% NA_character_
-    ),
-    dataset = list(
-      path = cfg$input_h5ad,
-      id = dataset_manifest$dataset_id %||% NA_character_,
-      version = dataset_manifest$version %||% NA_character_,
-      expected_md5 = dataset_manifest$md5 %||% NA_character_,
-      observed_md5 = observed_md5 %||% NA_character_,
-      size_bytes = if (!is.null(fi_now)) as.numeric(fi_now$size) else NA_real_,
-      mtime = if (!is.null(fi_now)) as.character(fi_now$mtime) else NA_character_
-    ),
-    input_identity = input_identity,
-    environment = cfg$environment,
-    software_versions = software_versions,
-    registry = registry_info,
-    smoke_evidence = if (file.exists(smoke_evidence_path)) smoke_evidence_path else NA_character_,
-    checks = lapply(results, function(x) {
-      list(check = x$check, status = x$status, detail = x$detail, mandatory = isTRUE(x$mandatory))
-    }),
-    notes = c(
-      "Historical reports under reports/ are not substitutes for this artefact.",
-      "Re-run --full after config, software, input, or pipeline commit changes."
-    )
-  )
-  # Only write the gate artefact for --full; lightweight stays diagnostic CSV only
-  if (full_mode) {
-    ver_path <- cfg$verification_result_path
-    dir.create(dirname(ver_path), recursive = TRUE, showWarnings = FALSE)
-    jsonlite::write_json(ver_obj, ver_path, auto_unbox = TRUE, pretty = TRUE, null = "null")
-    cat("Wrote", ver_path, "\n")
-  } else {
-    lite_path <- file.path(pipeline_root, ".tmp", "deployment_verification_lightweight.json")
-    jsonlite::write_json(ver_obj, lite_path, auto_unbox = TRUE, pretty = TRUE, null = "null")
-    cat("Wrote", lite_path, "(lightweight — not a deployment gate)\n")
-  }
+  cli_alert_danger("--skip-md5 is incompatible with --full")
 }
 
 if (n_fail > 0) {
-  cli_alert_danger("Critical failures / unverified mandatory checks — do not start distributed execution")
+  cli_alert_danger("Critical failures / unverified mandatory checks")
   quit(save = "no", status = 1)
 }
 cli_alert_success("No FAIL checks")
