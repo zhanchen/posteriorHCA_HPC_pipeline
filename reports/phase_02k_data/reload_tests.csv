@@ -1,0 +1,6 @@
+config_id,ok,detail,probe
+A,TRUE,linpred_dim=5x3171,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/fits/A_official_conventional/ENSG00000048462/reload_probe.rds
+B,TRUE,linpred_dim=5x3171,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/fits/B_experimental_conventional/ENSG00000048462/reload_probe.rds
+C,TRUE,linpred_dim=5x3171,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/fits/C_s2z_center_true/ENSG00000048462/reload_probe.rds
+D,TRUE,linpred_dim=5x3171,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/fits/D_s2z_center_false/ENSG00000048462/reload_probe.rds
+E,TRUE,linpred_dim=5x3171,/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/fits/E_s2z_center_auto/ENSG00000048462/reload_probe.rds

@@ -1,0 +1,2 @@
+package,version,remote_repo,remote_ref,remote_sha,install_lib,installed_at
+brms,2.23.1,spinkney/brms,73cf607889879cb2a55f50b88d8141d76ff43279,73cf607889879cb2a55f50b88d8141d76ff43279,/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK/lib,2026-12-04 06:05:10 UTC

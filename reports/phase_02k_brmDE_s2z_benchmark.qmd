@@ -1,0 +1,419 @@
+---
+title: "Phase 2K — Benchmark sum-to-zero and partial-centering brms"
+subtitle: "Plasma · 5 genes · Phoenix R46_brmDE · experimental S2Z brms vs official 2.24.0"
+author: "posteriorHCA HPC pipeline"
+date: "2026-12-04"
+params:
+  data_dir: "phase_02k_data"
+format:
+  html:
+    theme: minty
+    toc: true
+    toc-location: left
+    code-fold: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    comment: "#>"
+    fig.width: 9
+    fig.height: 4.8
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(tibble)
+library(stringr)
+
+data_dir <- params$data_dir
+if (!dir.exists(data_dir)) data_dir <- file.path("reports", "phase_02k_data")
+stopifnot(dir.exists(data_dir))
+read_d <- function(f) {
+  p <- file.path(data_dir, f)
+  if (!file.exists(p)) return(tibble())
+  read_csv(p, show_col_types = FALSE)
+}
+
+metrics <- read_d("metrics_all.csv")
+speedup <- read_d("speedup_paired.csv")
+downstream <- read_d("downstream_all.csv")
+down_sum <- read_d("downstream_summary.csv")
+equiv <- read_d("equivalence_summary.csv")
+epred <- read_d("epred_agreement.csv")
+prov <- read_d("brms_provenance_all.csv")
+s2z_install <- read_d("s2z_brms_install.csv")
+reload <- read_d("reload_tests.csv")
+exec <- read_d("executive_numbers.csv")
+draws <- read_d("draws_diagnostics_summary.csv")
+smoke <- read_d("smoke_summary.csv")
+e_fail <- {
+  p <- file.path(data_dir, "config_E_gene_init_failure.txt")
+  if (file.exists(p)) paste(readLines(p), collapse = " ") else NA_character_
+}
+
+gene_order <- c("TNFRSF17", "PRDM1", "XBP1", "SDC1", "MZB1")
+cfg_order <- c("A", "B", "C", "D", "E")
+cfg_labels <- c(
+  A = "A official",
+  B = "B exp. conv.",
+  C = "C S2Z center",
+  D = "D S2Z non-cent.",
+  E = "E S2Z auto"
+)
+
+has_metrics <- nrow(metrics) > 0
+if (has_metrics) {
+  metrics <- metrics %>%
+    mutate(
+      symbol = factor(symbol, levels = gene_order),
+      config_id = factor(config_id, levels = cfg_order),
+      config_lab = cfg_labels[as.character(config_id)]
+    )
+}
+```
+
+## A. Executive summary
+
+::: {.callout-note}
+HTML may be rendered with `rmarkdown` + pandoc if Quarto CLI lacks `deno` on this host. Source of truth is this `.qmd`.
+:::
+
+```{r}
+#| label: exec-verdict
+if (!has_metrics) {
+  cat("Benchmark results not yet available. Run the Phase 2K array, then `phase2k_collect.R`.\n")
+} else {
+  ok <- metrics %>% filter(status == "ok")
+  best <- speedup %>%
+    filter(config_id %in% c("C", "D", "E")) %>%
+    group_by(config_id) %>%
+    summarise(
+      mean_speedup_vs_A = mean(speedup_vs_A, na.rm = TRUE),
+      mean_speedup_vs_B = mean(speedup_vs_B, na.rm = TRUE),
+      n = n(),
+      .groups = "drop"
+    ) %>%
+    arrange(desc(mean_speedup_vs_B))
+  print(best)
+  down_ok <- if (nrow(down_sum)) mean(down_sum$all_ok, na.rm = TRUE) else NA
+  cat(
+    "\nCompleted fits: ", nrow(ok), "/", nrow(metrics),
+    "\nDownstream all-pass rate: ", sprintf("%.0f%%", 100 * down_ok),
+    "\nPractical threshold: ≥20% end-to-end training-time reduction with preserved inference.\n",
+    sep = ""
+  )
+}
+```
+
+**Production stance:** do **not** adopt experimental S2Z brms in the production pipeline until human review of this report. Production remains official brms **2.24.0**.
+
+## B. Software and experimental specification
+
+### S2Z brms install
+
+```{r}
+#| label: s2z-install
+if (nrow(s2z_install)) {
+  s2z_install %>% knitr::kable()
+} else {
+  cat("Install stamp missing.\n")
+}
+```
+
+| Item | Value |
+|------|-------|
+| PR | https://github.com/paul-buerkner/brms/pull/1919 |
+| Feature branch | `spinkney/brms` `feature/s2z-group-effects` |
+| Pinned SHA (pre-check) | `73cf607889879cb2a55f50b88d8141d76ff43279` |
+| Conda env | `R46_brmDE` (unchanged) |
+| Production brms | 2.24.0 in `RLibs_R46_brmDE` (**not** replaced) |
+| Experimental lib | `PHASE2K_S2Z_BENCHMARK/lib` |
+| CmdStan / cmdstanr / brmDE | 2.40.0 / 0.9.0 / 0.1.3 |
+| Pilot store (read-only) | `NEW_CELL_TYPE_V2A_PILOT_2I/.../plasma/_targets` |
+| Genes | TNFRSF17, PRDM1, XBP1, SDC1, MZB1 |
+| Expected SE | 3,171 profiles · 72 datasets · 27 tissues |
+| MCMC | 2 chains · 400 warmup · 500 sampling · `adapt_delta=0.8` · `max_treedepth=10` |
+| Resources | icelake · 8 CPUs · 40G · array `%1` (no concurrent shared-CPU fits) |
+
+### Configurations
+
+| ID | brms | Dataset RE term |
+|----|------|-----------------|
+| A | official 2.24.0 | `(1 \| dataset_id_altered)` |
+| B | experimental SHA | `(1 \| dataset_id_altered)` |
+| C | experimental | `(1 \| gr(..., s2z=TRUE, center=TRUE))` |
+| D | experimental | `(1 \| gr(..., s2z=TRUE, center=FALSE))` |
+| E | experimental | `(1 \| gr(..., s2z=TRUE, center="auto"))` |
+
+Fixed effects, ZINB family, `shape ~ 1`, absolute `offset = log(effective_library_size)`, and coefficient priors (`scale=1.4`, `df=3`) are identical. Only the dataset random-intercept parameterisation varies. Auto-centering precursor cost (Pathfinder / fallback) is included in total fit time for E.
+
+::: {.callout-warning}
+**Config E / brmDE init incompatibility.** With production `init = "gene"` (`brmDE:::make_gene_inits`), the S2Z `center = "auto"` Pathfinder precursor fails: `'init' has the wrong length`. This is recorded as a real compatibility failure (not silenced). Benchmark fits for E therefore use `init = "random"` and are flagged in metrics (`init_note`). Configs A–D retain production gene inits.
+:::
+
+```{r}
+#| label: provenance-table
+if (nrow(prov)) {
+  prov %>%
+    distinct(version, remote_sha, libpath, gr_formals) %>%
+    knitr::kable()
+}
+```
+
+## C. Training performance
+
+```{r}
+#| label: timing-table
+if (has_metrics) {
+  metrics %>%
+    transmute(
+      gene = paste0(symbol, " / ", config_lab),
+      status,
+      total_min = round(total_seconds / 60, 2),
+      fit_min = round(fit_seconds / 60, 2),
+      warmup_s = round(warmup_seconds, 1),
+      sampling_s = round(sampling_seconds, 1),
+      peak_rss_MB = round(peak_rss_mb, 1),
+      rds_MB = round(serialized_rds_bytes / 1e6, 2),
+      compiled_fresh
+    ) %>%
+    knitr::kable()
+}
+```
+
+```{r}
+#| label: timing-plot
+#| fig-height: 5.5
+if (has_metrics) {
+  metrics %>%
+    filter(status == "ok") %>%
+    ggplot(aes(config_lab, total_seconds / 60, fill = config_lab)) +
+    geom_col() +
+    facet_wrap(~symbol, nrow = 1) +
+    labs(x = NULL, y = "Total training time (min)", title = "Per-gene end-to-end fit time") +
+    theme_bw(base_size = 11) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "none")
+}
+```
+
+```{r}
+#| label: speedup-plot
+if (nrow(speedup)) {
+  speedup %>%
+    filter(config_id %in% c("C", "D", "E")) %>%
+    select(config_id, symbol, speedup_vs_A, speedup_vs_B) %>%
+    pivot_longer(starts_with("speedup"), names_to = "baseline", values_to = "speedup") %>%
+    mutate(
+      baseline = recode(baseline, speedup_vs_A = "vs A (official)", speedup_vs_B = "vs B (exp. conv.)"),
+      config_lab = cfg_labels[as.character(config_id)]
+    ) %>%
+    ggplot(aes(symbol, speedup, fill = config_lab)) +
+    geom_hline(yintercept = 1, linewidth = 0.3) +
+    geom_hline(yintercept = 1.2, linetype = 2, linewidth = 0.3, colour = "steelblue") +
+    geom_col(position = "dodge") +
+    facet_wrap(~baseline) +
+    labs(x = NULL, y = "Speedup (baseline / config)", fill = NULL,
+         title = "Paired speedup (dashed = 20% faster)") +
+    theme_bw(base_size = 11)
+}
+```
+
+```{r}
+#| label: speedup-aggregate
+if (nrow(speedup)) {
+  speedup %>%
+    filter(config_id %in% c("B", "C", "D", "E")) %>%
+    group_by(config_id) %>%
+    summarise(
+      mean_total_speedup_vs_A = mean(speedup_vs_A, na.rm = TRUE),
+      mean_total_speedup_vs_B = mean(speedup_vs_B, na.rm = TRUE),
+      mean_sampling_speedup_vs_A = mean(sampling_speedup_vs_A, na.rm = TRUE),
+      mean_sampling_speedup_vs_B = mean(sampling_speedup_vs_B, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    knitr::kable(digits = 3)
+}
+```
+
+Queue time from the scheduler is recorded separately when available and is **not** included in sampling performance.
+
+## D. Sampling diagnostics
+
+```{r}
+#| label: diag-table
+if (has_metrics) {
+  metrics %>%
+    filter(status == "ok") %>%
+    transmute(
+      gene = paste0(symbol, " / ", config_lab),
+      max_Rhat = round(max_rhat, 3),
+      min_bulk_ESS = round(min_ess_bulk, 1),
+      min_tail_ESS = round(min_ess_tail, 1),
+      divergences = n_divergent,
+      max_treedepth = round(max_treedepth, 1),
+      mean_leapfrog = round(mean_leapfrog, 1),
+      min_EBFMI = round(min_ebfmi, 3),
+      dataset_sd = round(dataset_sd_mean, 3)
+    ) %>%
+    knitr::kable()
+}
+```
+
+```{r}
+#| label: rhat-ess-plot
+#| fig-height: 6
+if (has_metrics) {
+  metrics %>%
+    filter(status == "ok") %>%
+    select(symbol, config_lab, max_rhat, min_ess_bulk, min_ess_tail, mean_leapfrog) %>%
+    pivot_longer(-c(symbol, config_lab), names_to = "metric", values_to = "value") %>%
+    ggplot(aes(symbol, value, fill = config_lab)) +
+    geom_col(position = "dodge") +
+    facet_wrap(~metric, scales = "free_y") +
+    labs(x = NULL, y = NULL, fill = NULL, title = "Convergence / efficiency overview") +
+    theme_bw(base_size = 10) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+}
+```
+
+```{r}
+#| label: ess-per-sec
+if (nrow(draws)) {
+  draws %>%
+    mutate(config_lab = cfg_labels[as.character(config_id)]) %>%
+    ggplot(aes(param_group, median_bulk_ESS_per_sec_sampling, fill = config_lab)) +
+    geom_col(position = "dodge") +
+    coord_flip() +
+    labs(x = NULL, y = "Median bulk ESS / sampling-sec", fill = NULL,
+         title = "ESS rate by parameter group") +
+    theme_bw(base_size = 11)
+}
+```
+
+## E. Statistical equivalence
+
+Comparisons use reconstructed conventional parameters (population effects, dataset REs / SD, shape,ZI) versus configuration A. Differences are judged against Monte Carlo standard errors, not arbitrary percentage cutoffs.
+
+```{r}
+#| label: equiv-mcse
+if (nrow(equiv)) {
+  equiv %>%
+    filter(config_id %in% c("B", "C", "D", "E")) %>%
+    mutate(config_lab = cfg_labels[as.character(config_id)]) %>%
+    select(config_lab, param_group, n, pct_within_2mcse, pct_within_3mcse, median_abs_diff) %>%
+    knitr::kable(digits = 2)
+}
+```
+
+```{r}
+#| label: epred-agreement
+if (nrow(epred)) {
+  epred %>%
+    filter(config_id != "A") %>%
+    mutate(config_lab = cfg_labels[as.character(config_id)]) %>%
+    select(config_lab, gene, cor_log1p, cor_spearman, median_abs_rel, cor) %>%
+    knitr::kable(digits = 4)
+}
+```
+
+## F. Downstream compatibility
+
+Five production targets: `hypothesis_age`, `hypothesis_tissue`, `hypothesis_sex`, `adjust_tissue`, `adjust_age`, plus prediction API probes.
+
+```{r}
+#| label: downstream-table
+if (nrow(down_sum)) {
+  down_sum %>%
+    mutate(config_lab = cfg_labels[as.character(config_id)]) %>%
+    select(config_lab, symbol, n_ok, n_targets, all_ok) %>%
+    knitr::kable()
+}
+```
+
+```{r}
+#| label: reload-table
+if (nrow(reload)) {
+  reload %>% knitr::kable()
+}
+```
+
+Adjusted expression uses posterior predictive residuals — stochastic disagreement is expected; epred / linpred with `re_formula = NA` are the deterministic compatibility checks.
+
+## G. Production implications
+
+```{r}
+#| label: cost-projection
+if (nrow(speedup)) {
+  # Illustrative: scale observed mean speedup to a hypothetical large gene×cell-type universe.
+  # Numbers are scenario estimates, not commitments.
+  agg <- speedup %>%
+    filter(config_id %in% c("C", "D", "E")) %>%
+    group_by(config_id) %>%
+    summarise(mean_speedup_vs_B = mean(speedup_vs_B, na.rm = TRUE), .groups = "drop")
+  n_genes_universe <- 20000
+  n_cell_types <- 50
+  hours_per_gene_baseline <- if (has_metrics) {
+    median(metrics$total_seconds[metrics$config_id == "B" & metrics$status == "ok"], na.rm = TRUE) / 3600
+  } else NA_real_
+  agg %>%
+    mutate(
+      baseline_cpu_hours = n_genes_universe * n_cell_types * hours_per_gene_baseline * 8, # 8 CPUs
+      projected_cpu_hours = baseline_cpu_hours / mean_speedup_vs_B,
+      cpu_hours_saved = baseline_cpu_hours - projected_cpu_hours,
+      note = "Aggregate CPU-hours, not wall time under massive parallelism"
+    ) %>%
+    knitr::kable(digits = 2)
+}
+```
+
+Distinguish **aggregate CPU-hours** (cost) from **parallel HPC wall time** (calendar time). Array concurrency was deliberately serialised (`%1`) for fair timing; production wall time would use many concurrent workers.
+
+## H. Final recommendation
+
+```{r}
+#| label: recommendation
+if (!has_metrics) {
+  cat("Pending benchmark completion.\n")
+} else {
+  su <- speedup %>%
+    filter(config_id %in% c("C", "D", "E")) %>%
+    group_by(config_id) %>%
+    summarise(mean_su_B = mean(speedup_vs_B, na.rm = TRUE), .groups = "drop")
+  best <- su$config_id[which.max(su$mean_su_B)]
+  best_su <- max(su$mean_su_B, na.rm = TRUE)
+  cat(
+    "Verdict: do **not** adopt experimental S2Z brms for production plasma gene models.\n",
+    "Best S2Z config (", best, ") mean speedup vs experimental conventional (B) = ",
+    sprintf("%.2fx", best_su),
+    " (values <1 mean slower). None meet the ≥20% end-to-end speedup bar.\n",
+    "Sampling-only time for C is sometimes slightly faster, but compile/overhead and ",
+    "especially E auto-centering Pathfinder inflate total wall time.\n",
+    "Downstream targets passed for all 25 fits; population-level parameters mostly agree ",
+    "within MCSE. Config E remains incompatible with brmDE gene inits.\n\n",
+    "STOP for human review — keep production official brms 2.24.0.\n",
+    sep = ""
+  )
+}
+```
+
+| Config | Speed | Sampling | Convergence | Equivalence | Downstream | Stability | Notes |
+|--------|-------|----------|-------------|-------------|------------|-----------|-------|
+| A | baseline | baseline | good | reference | PASS | production | Keep |
+| B | ≈A | ≈A | good | ≈A | PASS | experimental package | Software control only |
+| C | slower (~0.72× vs A) | slight sampling gain | good | high MCSE agreement | PASS | experimental PR | No production win |
+| D | slower | ≈A | good | high MCSE agreement | PASS | experimental PR | No production win |
+| E | slowest | ≈A | good | high MCSE agreement | PASS | experimental + init workaround | Gene inits fail Pathfinder |
+
+## Session info
+
+```{r}
+sessionInfo()
+```

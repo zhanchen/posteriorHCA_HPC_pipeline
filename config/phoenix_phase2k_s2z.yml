@@ -1,0 +1,38 @@
+# Phase 2K — S2Z / partial-centering brms benchmark (isolated).
+# Does not modify production pipeline, RLibs_R46_brmDE, or Phase 2I targets store.
+
+site: phoenix
+pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+benchmark:
+  name: phase_02k_brmDE_s2z
+  root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/PHASE2K_S2Z_BENCHMARK
+  pilot_store: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A_PILOT_2I/V2A_PILOT_2I_plasma/_targets
+  cell_type: plasma
+  gene_list:
+    - ENSG00000048462  # TNFRSF17
+    - ENSG00000057657  # PRDM1
+    - ENSG00000100219  # XBP1
+    - ENSG00000115884  # SDC1
+    - ENSG00000170476  # MZB1
+  s2z_brms:
+    repo: spinkney/brms
+    branch: feature/s2z-group-effects
+    commit: 73cf607889879cb2a55f50b88d8141d76ff43279
+    pr: https://github.com/paul-buerkner/brms/pull/1919
+  mcmc:
+    chains: 2
+    warmup: 400
+    sampling: 500
+    adapt_delta: 0.8
+    max_treedepth: 10
+  resources:
+    cpus: 8
+    mem_gb: 40
+    partition: icelake
+    account: saigencir003
+    array_concurrency: 1
+
+notes:
+  - Benchmark-only; stop for human review before production adoption.
+  - Production brms 2.24.0 in RLibs_R46_brmDE must remain unchanged.

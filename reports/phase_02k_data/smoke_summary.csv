@@ -1,0 +1,6 @@
+config_id,status,brms_version,init,note,total_seconds_smoke,downstream_all_ok
+A,ok,2.24.0,gene,official baseline,153.6,TRUE
+B,ok,2.23.1,gene,experimental conventional; SHA 73cf607,228.1,TRUE
+C,ok,2.23.1,gene,s2z center=TRUE,303.8,TRUE
+D,ok,2.23.1,gene,s2z center=FALSE,330.3,TRUE
+E,ok_with_random_init,2.23.1,random,"gene inits fail Pathfinder ('init' wrong length); random inits OK; Pathfinder Pareto-k warning",456.7,TRUE
