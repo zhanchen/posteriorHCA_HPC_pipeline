@@ -6,12 +6,12 @@
   "mode": "full",
   "skip_md5": false,
   "overall_status": "PASS",
-  "timestamp": "2026-12-04T22:47:50+1030",
+  "timestamp": "2026-12-04T22:52:06+1030",
   "host": "p2-log-2",
   "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
-  "pipeline_commit": "d3fcfe590337a46960389e52bb9a89bf577e2c10",
+  "pipeline_commit": "9fb2e558f16def6ab6a1eb3d72f530c92ec563d2",
   "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
-  "config_fingerprint": "bfb98bb776bf5ce26340b2abde8805a7023552397f9320c61dd28c7bbc7beff2",
+  "config_fingerprint": "b9a867c7f8c4c37a6465636031f6b61066d65b3e103ab537d6618e9034224d98",
   "scheduler": {
     "type": "slurm",
     "account": "saigencir003",
@@ -99,7 +99,7 @@
     {
       "check": "pipeline_commit",
       "status": "PASS",
-      "detail": "d3fcfe590337a46960389e52bb9a89bf577e2c10",
+      "detail": "9fb2e558f16def6ab6a1eb3d72f530c92ec563d2",
       "mandatory": true
     },
     {
@@ -279,7 +279,7 @@
     {
       "check": "scheduler_account_live",
       "status": "PASS",
-      "detail": "job=17212349 account=saigencir003 partition=",
+      "detail": "job=17212460 account=saigencir003 partition=",
       "mandatory": true
     },
     {
@@ -309,13 +309,13 @@
     {
       "check": "pipeline_read",
       "status": "PASS",
-      "detail": "d3fcfe590337a46960389e52bb9a89bf577e2c10\tHEAD",
+      "detail": "9fb2e558f16def6ab6a1eb3d72f530c92ec563d2\tHEAD",
       "mandatory": true
     },
     {
       "check": "registry_read",
       "status": "PASS",
-      "detail": "3ddbd77419cf61aad391067c4e3b96b42864a571\tHEAD",
+      "detail": "2945aac0033efbc4e4090c957c4b27a57c96930f\tHEAD",
       "mandatory": true
     },
     {

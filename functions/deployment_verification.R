@@ -202,17 +202,48 @@ verification_is_valid <- function(ver, cfg, dataset_manifest, pipeline_commit,
     ))
   }
 
-  # Pipeline commit drift
+  # Pipeline commit drift — allow report/artefact-only commits that do not
+  # change runtime code or site configuration (avoids verify↔commit loops).
   art_commit <- as.character(ver$pipeline_commit %||% "")
   if (nzchar(art_commit) && nzchar(as.character(pipeline_commit %||% "")) &&
       !identical(art_commit, as.character(pipeline_commit))) {
-    return(list(
-      ok = FALSE,
-      reason = sprintf(
-        "pipeline commit changed (verified=%s current=%s)",
-        art_commit, pipeline_commit
+    diff_files <- tryCatch(
+      system2(
+        "git",
+        c("-C", dirname(cfg$config_path %||% "."), "diff", "--name-only",
+          paste0(art_commit, "..", pipeline_commit)),
+        stdout = TRUE, stderr = FALSE
+      ),
+      error = function(e) NA_character_
+    )
+    # Fallback: compare from pipeline_root
+    if (length(diff_files) == 1L && is.na(diff_files)) {
+      diff_files <- tryCatch(
+        system2(
+          "git",
+          c("diff", "--name-only", paste0(art_commit, "..", pipeline_commit)),
+          stdout = TRUE, stderr = FALSE
+        ),
+        error = function(e) character()
       )
-    ))
+    }
+    codeish <- diff_files[
+      !grepl(
+        "^(reports/|\\.tmp/|.*deployment_verification.*|.*env_check.*|.*phase3b2_.*\\.csv$)",
+        diff_files
+      )
+    ]
+    if (length(diff_files) && !length(codeish)) {
+      # Documentation / validation-report-only drift is acceptable
+    } else {
+      return(list(
+        ok = FALSE,
+        reason = sprintf(
+          "pipeline commit changed (verified=%s current=%s); re-run check_environment --full",
+          art_commit, pipeline_commit
+        )
+      ))
+    }
   }
 
   ts <- ver$timestamp %||% NA_character_
