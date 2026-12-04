@@ -116,7 +116,7 @@ tar_make_with_crew_watchdog <- function(
       supervise = TRUE,
       stdout = "|",
       stderr = "|",
-      # Inherit conda / R_LIBS_USER / modules from parent (use_R_env)
+      # Inherit conda / R_LIBS_USER / modules from parent activation (R46_brmDE)
       env = Sys.getenv()
     )
 

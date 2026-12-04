@@ -61,16 +61,49 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
 
   script_lines <- normalise_script_lines(raw$slurm$script_lines)
 
+  ds_manifest <- raw$input$dataset_manifest %||% "config/input_dataset.yml"
+  if (!grepl("^/", ds_manifest) && !grepl("^[A-Za-z]:", ds_manifest)) {
+    ds_manifest <- file.path(pipeline_root, ds_manifest)
+  }
+  act <- raw$environment$activation %||% NA_character_
+  if (!is.na(act) && !grepl("^/", act) && !grepl("^[A-Za-z]:", act)) {
+    act <- file.path(pipeline_root, act)
+  }
+  renviron <- raw$environment$renviron %||% NA_character_
+  if (!is.na(renviron) && !grepl("^/", renviron) && !grepl("^[A-Za-z]:", renviron)) {
+    renviron <- file.path(pipeline_root, renviron)
+  }
+  ver_path <- raw$verification$result_path %||%
+    file.path(pipeline_root, ".tmp", "deployment_verification.json")
+  checksum_cache <- raw$verification$checksum_cache %||%
+    file.path(pipeline_root, ".tmp", "input_checksum_cache.json")
+
   cfg <- list(
     config_path = config_path,
     site = raw$site %||% NA_character_,
+    scheduler = raw$scheduler %||% "slurm",
     pipeline_root = pipeline_root,
     input_h5ad = raw$input$h5ad,
+    dataset_manifest_path = ds_manifest,
     output_root = raw$output$root,
     version_prefix = raw$output$version_prefix %||% "V2A",
+    tmpdir = raw$tmpdir %||% Sys.getenv("TMPDIR", unset = tempdir()),
     store_name = raw$targets$store_name %||% "_targets",
     use_crew = isTRUE(raw$targets$use_crew %||% TRUE),
+    environment = list(
+      type = raw$environment$type %||% NA_character_,
+      name = raw$environment$name %||% NA_character_,
+      activation = act,
+      inheritance = raw$environment$inheritance %||% "export_all",
+      renviron = renviron,
+      r_libs = raw$environment$r_libs %||% NA_character_,
+      cmdstan = raw$environment$cmdstan %||% NA_character_
+    ),
+    slurm_account = raw$slurm$account %||% NA_character_,
+    slurm_partition = raw$slurm$partition %||% NA_character_,
     slurm_script_lines = script_lines,
+    verification_result_path = ver_path,
+    checksum_cache_path = checksum_cache,
     # Optional resource overrides only; absent section => R production defaults
     controllers = raw$controllers %||% list(),
     watchdog = raw$watchdog %||% list(
@@ -80,7 +113,8 @@ load_pipeline_config <- function(config_path, validate = TRUE) {
     ),
     gene_list = normalise_gene_list(raw$pilot$gene_list),
     pilot_cell_type = raw$pilot$cell_type %||% NULL,
-    manifest_path = mp
+    manifest_path = mp,
+    raw = raw
   )
 
   if (isTRUE(validate)) {
@@ -115,6 +149,17 @@ validate_pipeline_config <- function(cfg, strict_paths = FALSE) {
     if (length(sbatch_idx) && length(shell_idx) && max(sbatch_idx) > min(shell_idx)) {
       problems <- c(problems, "slurm.script_lines: #SBATCH must precede shell commands")
     }
+  }
+
+  env <- cfg$environment %||% list()
+  if (is_placeholder(env$type) || is_placeholder(env$name) || is_placeholder(env$activation)) {
+    problems <- c(
+      problems,
+      "environment.type / environment.name / environment.activation are required"
+    )
+  } else if (!file.exists(env$activation) && !is_placeholder(env$activation)) {
+    msg <- paste0("environment.activation not found: ", env$activation)
+    if (strict_paths) problems <- c(problems, msg) else warnings <- c(warnings, msg)
   }
 
   if (!file.exists(cfg$pipeline_root)) {

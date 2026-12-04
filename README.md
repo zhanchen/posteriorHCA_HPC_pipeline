@@ -1,4 +1,4 @@
-# posteriorHCA HPC pipeline (Phase 2G)
+# posteriorHCA HPC pipeline (Phase 3B.1)
 
 Targets-based gene-expression modelling for posteriorHCA with
 [`brmDE`](https://github.com/stemangiola/brmDE) (`492fc89`) and the agreed
@@ -73,6 +73,18 @@ Fitting cores: `parallelly::availableCores()` (scheduler requests 8 CPUs).
 | `dynamic_tar_script.R` | Scientific model; three controllers with production defaults and lifecycle knobs defined once |
 
 Production YAML omits `controllers:` when all defaults apply. Do **not** put MCMC / formula / prior knobs in YAML.
+
+
+
+## Deployment verification (Phase 3B.1)
+
+Shared registry: `config/registry.yml`. Canonical input: `config/input_dataset.yml`.
+Portable guide: `docs/deployment.md`. Agent prompt: `docs/prompts/deploy_unfamiliar_hpc.md`.
+
+```bash
+source scripts/env/activate_R46_phoenix.sh
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --full
+```
 
 ## Campaign isolation
 

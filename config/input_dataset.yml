@@ -1,0 +1,37 @@
+# Canonical input dataset for posteriorHCA V2A (shared across HPC sites).
+# Site YAML points at the local path of this same file; expected checksums
+# are established from the verified canonical copy — never from unverified
+# site-local duplicates.
+#
+# Checksums are computed on a compute / data-transfer node (not login).
+
+dataset_id: hca2024_2025_pseudobulk_se_v2
+version: "v2"
+filename: hca2024_2025_pseudobulk_se_v2.h5ad
+format: h5ad
+
+# Established 2026-12-04 on Phoenix icelake job 17195078 from the canonical path.
+md5: "0dbe1598934f8f0e8ad37aab7530908a"
+sha256: ""
+
+provenance:
+  description: >
+    Merged HCA 2024–2025 pseudobulk SummarizedExperiment exported as H5AD
+    (Ensembl gene IDs; empty symbol rowData). Used by TAR_SCRIPTS V2A.
+  canonical_site: phoenix
+  canonical_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+  size_bytes_expected: "14703236073"
+  verified_at: "2026-12-04T10:53:08+10:30"
+  verified_by: "md5sum on Phoenix icelake (Slurm 17195078)"
+
+required_obs_columns:
+  - cell_type_unified_ensemble
+  - sample_id
+  - donor_id
+  - dataset_id
+  - sex
+  - age_bin
+
+notes:
+  - MD5 mismatch is a critical FAIL for deployment verification.
+  - Cached checksum evidence may be reused only when path, size and mtime match.

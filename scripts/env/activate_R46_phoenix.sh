@@ -30,22 +30,31 @@ mkdir -p "${R46_LIBS}"
 
 # Critical: ignore ~/.Renviron / production R_LIBS_USER by pointing R_ENVIRON_USER
 # at the campaign Renviron. Use R --vanilla in install scripts.
+# Clear inherited legacy library / CmdStan / compiler settings before applying R46.
+unset R_LIBS_SITE R_LIBS_USER R_LIBS CMDSTAN
+unset CFLAGS CXXFLAGS FCFLAGS FFLAGS LDFLAGS PKG_CONFIG_PATH
+# Drop accidental legacy use_R_env OpenCL / lib overrides when re-entering this shell.
+unset OCL_ICD_VENDORS
+
 export R_ENVIRON_USER="${RENVIRON_CAMPAIGN}"
 # Ignore ~/.Rprofile on workers/masters unless caller overrides.
 export R_PROFILE_USER="${R_PROFILE_USER:-/dev/null}"
 export R_LIBS_USER="${R46_LIBS}"
 export R_LIBS="${R46_LIBS}"
-export CMDSTAN="${CMDSTAN:-${CMDSTAN_DEFAULT}}"
+# Always pin CmdStan to the R46 default unless POSTERIOR_HCA_CMDSTAN is set explicitly.
+export CMDSTAN="${POSTERIOR_HCA_CMDSTAN:-${CMDSTAN_DEFAULT}}"
 export POSTERIOR_HCA_PIPELINE_ROOT="${PIPELINE_ROOT}"
+export POSTERIOR_HCA_ENV_NAME="${ENV_NAME}"
+export POSTERIOR_HCA_ENV_PREFIX="${ENV_PREFIX}"
 export DISEASE_GROUPS_FURTHER_CSV="${DISEASE_GROUPS_FURTHER_CSV:-${PIPELINE_ROOT}/config/resources/disease_data_grouped_further.csv}"
 
-unset CFLAGS CXXFLAGS FCFLAGS FFLAGS LDFLAGS PKG_CONFIG_PATH
 export PATH="${ENV_PREFIX}/bin:${PATH}"
 # libnsl required to link/load nanonext on Phoenix GLIBC 2.28 hosts
 export LIBRARY_PATH="${ENV_PREFIX}/lib${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 export LD_LIBRARY_PATH="${ENV_PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-mkdir -p /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
-export TMPDIR="${TMPDIR:-/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46}"
+TMPDIR_DEFAULT="/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46"
+mkdir -p "${TMPDIR_DEFAULT}"
+export TMPDIR="${POSTERIOR_HCA_TMPDIR:-${TMPDIR_DEFAULT}}"
 export TMP="${TMP:-$TMPDIR}"
 export TEMP="${TEMP:-$TMPDIR}"
 

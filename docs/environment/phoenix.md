@@ -53,18 +53,21 @@ bash scripts/env/bootstrap_registry_repo.sh   # once, if the private repo needs 
 
 ```bash
 source scripts/env/activate_R46_phoenix.sh
-# Control plane (login/workflow — GitHub required)
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role control \
-  --registry-write-test
+# Lightweight (login OK)
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml
+
+# Full deployment gate (control plane — GitHub write + scheduler smoke;
+# MD5 uses checksum cache produced on a compute/data-transfer node)
+Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --full
 
 # Compute node (offline — GitHub unreachable is PASS)
 Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --role compute
-
-# Authorised scheduler probes (separate from static preflight):
-Rscript --vanilla scripts/check_environment.R --config config/phoenix.yml --scheduler-smoke
 ```
 
-Critical `FAIL` → non-zero exit → do not start distributed execution.
+Critical `FAIL` or mandatory `NOT_TESTED` in `--full` → non-zero exit.
+`distributed_run.R` requires a matching PASS verification JSON (see `verification.result_path` in `config/phoenix.yml`).
+
+See also `docs/deployment.md`.
 
 ## Paths
 
@@ -79,9 +82,9 @@ Critical `FAIL` → non-zero exit → do not start distributed execution.
 | TMPDIR | `.../tmp_r46` |
 | Registry clones (Phase 3B) | `.../registry_remotes/` |
 
-## Master vs workers
+## Master vs workers (scientific `batch_run`)
 
-- Submit `batch_run.R` / `distributed_run.R` masters on a **compute node**, not login `p2-log-*`.
+- Submit scientific `batch_run.R` masters on a **compute node**, not login `p2-log-*`.
 - Crew Slurm `script_lines` come from site YAML; workers source `activate_R46_phoenix.sh`.
 - Do **not** propagate registry credentials to gene-level crew workers.
 - Crew host resolution: `functions/crew_listen_host.R` (override `POSTERIOR_HCA_CREW_HOST`).
@@ -89,10 +92,11 @@ Critical `FAIL` → non-zero exit → do not start distributed execution.
 ## Phase 3B.1 control / compute separation
 
 ```bash
-# On login/workflow node with GitHub egress:
+# On login/workflow node with GitHub egress (after check_environment --full PASS):
 bash scripts/phase3b_prepare_and_submit.sh
 # Control plane: distributed_run.R claims on GitHub, sbatch offline dummy jobs
 # Compute: scripts/phase3b_dummy_compute.slurm (1 CPU, 2 GB; no GitHub)
 ```
 
 Local claim/job state: `registry_remotes/coordinator_state/` (survives coordinator restart).
+Do **not** run `distributed_run.R` as a Slurm compute job for registry coordination.

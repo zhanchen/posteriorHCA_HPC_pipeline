@@ -1,6 +1,6 @@
 ---
-title: "Phase 3A–3B / 3B.1 — Environment, registry, and control/compute separation"
-subtitle: "Phoenix reference stack · GitHub control plane · offline Slurm compute"
+title: "Phase 3A–3B / 3B.1 — Portable deployment, verification, and registry control plane"
+subtitle: "Phoenix reference · YAML-driven checks · GitHub coordination · offline compute"
 author: "posteriorHCA HPC pipeline"
 date: "2026-12-04"
 params:
@@ -75,7 +75,22 @@ if (!is.null(pass_fail) && nrow(pass_fail)) {
 }
 ```
 
-Phase 3A standardises the Phoenix R46 stack. Phase 3B adds a Git fast-forward cell-type registry. **Phase 3B.1** moves GitHub coordination to a network-enabled **control plane** (login/workflow) and keeps Slurm **compute offline**. Shared settings live in `config/registry.yml`; site paths in `config/phoenix.yml`.
+Phase 3A standardises the Phoenix R46 stack. Phase 3B adds a Git fast-forward cell-type registry. **Phase 3B.1** adds a portable deployment standard: shared input identity (`config/input_dataset.yml`), YAML-driven `check_environment.R --full`, a deployment verification gate for `distributed_run.R`, and GitHub coordination on a network-enabled **control plane** with Slurm **compute offline**.
+
+## Configuration specification
+
+| File | Role |
+|------|------|
+| `config/registry.yml` | Shared registry URL / branch / campaign (`posteriorHCA_registry`) |
+| `config/input_dataset.yml` | Canonical dataset id, filename, **expected MD5**, provenance |
+| `config/phoenix.yml` | Site, scheduler, environment, paths, Slurm, verification artefact paths |
+| `docs/environment/package_versions.csv` | Common software pins |
+| `docs/deployment.md` | Portable deployment instructions |
+| `docs/prompts/deploy_unfamiliar_hpc.md` | Agent prompt for a new HPC |
+
+Phoenix `environment:` uses Conda `R46_brmDE` via `scripts/env/activate_R46_phoenix.sh` (not legacy `use_R_env`). Site YAML also declares `scheduler`, `tmpdir`, `verification.result_path`, and `slurm.account`.
+
+Canonical input MD5 (compute node job `17195078`): `0dbe1598934f8f0e8ad37aab7530908a`.
 
 ## Environment setup and verification
 
@@ -114,7 +129,16 @@ if (!is.null(env)) {
 }
 ```
 
-Critical failures return non-zero and must block distributed execution. Scheduler smoke tests remain opt-in (`--scheduler-smoke`). Registry write verification requires `--registry-write-test` (real commit + FF push to `campaigns/test`).
+Unified interface:
+
+```bash
+Rscript scripts/check_environment.R --config config/phoenix.yml          # lightweight
+Rscript scripts/check_environment.R --config config/phoenix.yml --full   # deployment gate
+```
+
+`--full` enables registry write probe, scheduler smoke, and input MD5 (reusing a path/size/mtime cache written on compute). Statuses: PASS / FAIL / WARNING / NOT_TESTED. Mandatory FAIL or NOT_TESTED in `--full` → exit 1. Artefact: `.tmp/deployment_verification.json` (config fingerprint, dataset MD5, software versions, checks). `distributed_run.R` requires `mode=full` + PASS fingerprint match.
+
+Validated negatives: wrong `POSTERIOR_HCA_ENV_NAME` → FAIL; poisoned expected MD5 → FAIL; lightweight artefact → gate blocked.
 
 ## GitHub authentication and registry access
 
@@ -225,8 +249,9 @@ if (!is.null(pass_fail)) knitr::kable(pass_fail, caption = "Explicit assessment"
 ## Remaining limitations
 
 - Phoenix **compute nodes** cannot reach GitHub — accepted; coordination stays on the control plane.
+- Live master/worker CmdStan/crew smoke remains opt-in (`POSTERIOR_HCA_ALLOW_SBATCH_SMOKE`); recorded as NOT_TESTED in `--full` unless authorised.
 - Transient GitHub SSH resets under concurrent fetch/push are mitigated with retries + local claim recovery.
-- Pawsey / Gadi **not validated** (handover docs only; no Pawsey deploy in 3B.1).
+- Pawsey / Gadi **not validated** (templates + `docs/deployment.md` / agent prompt only).
 - Scientific `batch` mode and real HCA completion checks deferred to Phase 3D.
 - Production campaigns not initialised.
 

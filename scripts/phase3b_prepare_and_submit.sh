@@ -49,6 +49,21 @@ if ! "$GIT_BIN" ls-remote git@github.com:zhanchen/posteriorHCA_registry.git HEAD
   exit 2
 fi
 
+# Deployment gate (unless explicitly skipped for isolated tests)
+if [[ "${POSTERIOR_HCA_SKIP_VERIFICATION:-0}" != "1" ]]; then
+  echo "Checking deployment verification artefact..."
+  Rscript --vanilla -e '
+    source("functions/load_pipeline_config.R")
+    source("functions/deployment_verification.R")
+    cfg <- load_pipeline_config("config/phoenix.yml", validate = FALSE)
+    require_deployment_verification(cfg, normalizePath("."), skip = FALSE)
+    cat("deployment verification OK\n")
+  ' || {
+    echo "ERROR: run: Rscript scripts/check_environment.R --config config/phoenix.yml --full" >&2
+    exit 3
+  }
+fi
+
 # Reset test campaign to pending dummy_* tasks
 Rscript --vanilla "$ROOT/.tmp/reset_test_campaign.R" 2>/dev/null || true
 cat > "$ROOT/.tmp/reset_test_campaign.R" <<'RS'

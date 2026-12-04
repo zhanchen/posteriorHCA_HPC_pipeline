@@ -29,6 +29,8 @@ pipeline_root <- resolve_pipeline_root()
 Sys.setenv(POSTERIOR_HCA_PIPELINE_ROOT = pipeline_root)
 source(file.path(pipeline_root, "functions", "task_registry.R"))
 source(file.path(pipeline_root, "functions", "load_registry_config.R"))
+source(file.path(pipeline_root, "functions", "load_pipeline_config.R"))
+source(file.path(pipeline_root, "functions", "deployment_verification.R"))
 
 parse_args <- function(argv) {
   out <- list(
@@ -49,6 +51,7 @@ parse_args <- function(argv) {
     recover_claim_id = NULL,
     once = FALSE,
     skip_recover = FALSE,
+    skip_verification = identical(Sys.getenv("POSTERIOR_HCA_SKIP_VERIFICATION"), "1"),
     ready_file = Sys.getenv("POSTERIOR_HCA_READY_FILE", unset = ""),
     help = FALSE
   )
@@ -91,6 +94,8 @@ parse_args <- function(argv) {
       out$once <- TRUE
     } else if (a == "--skip-recover") {
       out$skip_recover <- TRUE
+    } else if (a == "--skip-verification") {
+      out$skip_verification <- TRUE
     } else if (a == "--ready-file") {
       i <- i + 1L; out$ready_file <- argv[[i]]
     } else {
@@ -114,6 +119,7 @@ print_help <- function() {
   cat("  --poll-seconds N     Scheduler poll interval\n")
   cat("  --once               At most one new claim after recovery\n")
   cat("  --authorise-recovery --recover-cell-type X --recover-claim-id ID\n")
+  cat("  --skip-verification  Bypass deployment gate (tests only)\n")
 }
 
 args <- parse_args(commandArgs(trailingOnly = TRUE))
@@ -140,6 +146,17 @@ if (!nzchar(cfg$site) || identical(cfg$site, "unknown") || identical(cfg$site, "
 }
 if (!identical(args$mode, "dummy")) {
   stop("Phase 3B.1 supports --mode dummy only (batch deferred)", call. = FALSE)
+}
+
+# Deployment gate: require a PASS verification artefact matching current config.
+site_pipe_cfg <- load_pipeline_config(args$site_config, validate = FALSE)
+gate <- require_deployment_verification(
+  site_pipe_cfg,
+  pipeline_root,
+  skip = isTRUE(args$skip_verification)
+)
+if (!isTRUE(gate$skipped)) {
+  cat("  deployment_verification: PASS fingerprint=", gate$fingerprint, "\n", sep = "")
 }
 
 host <- Sys.info()[["nodename"]]

@@ -1,0 +1,42 @@
+"check","status","detail","mandatory"
+"control_node","PASS","login/workflow host p2-log-2",TRUE
+"site_yaml","PASS","site=phoenix scheduler=slurm",TRUE
+"environment_identity","PASS","active=R46_brmDE",TRUE
+"activation_script","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh",TRUE
+"registry_config","PASS","url=git@github.com:zhanchen/posteriorHCA_registry.git branch=main campaign=test",TRUE
+"input_manifest","PASS","id=hca2024_2025_pseudobulk_se_v2 version=v2",TRUE
+"pipeline_commit","PASS","95ae684418eb7bf681efe954155be84ff6769729",TRUE
+"R_version","PASS","4.6.2",TRUE
+"r_lib_isolation","PASS","/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE | /home/a1237163/miniconda3/envs/R46_brmDE/lib/R/library",TRUE
+"pkg_brms","PASS","installed=2.24.0 expected=2.24.0",TRUE
+"pkg_cmdstanr","PASS","installed=0.9.0 expected=0.9.0",TRUE
+"pkg_brmDE","PASS","installed=0.1.3 expected=0.1.3 sha= 492fc89c7c13f15e6cd02ac54a3377d0eded327b",TRUE
+"brmDE_exports","PASS","estimate_gene, hypothesis_gene, adjust_gene, estimate_dispersion_prior",TRUE
+"version_pin_drift","PASS","package_versions.csv",TRUE
+"cmdstan","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0 2.40.0",TRUE
+"compiler","PASS","CXX= /home/a1237163/miniconda3/envs/R46_brmDE/bin/x86_64-conda-linux-gnu-c++ g++= /home/a1237163/miniconda3/envs/R46_brmDE/bin/g++",FALSE
+"bin_Rscript","PASS","/home/a1237163/miniconda3/envs/R46_brmDE/bin/Rscript",FALSE
+"bin_git","PASS","/home/a1237163/miniconda3/envs/R46_brmDE/bin/git",FALSE
+"bin_sbatch","PASS","/usr/bin/sbatch",FALSE
+"bin_squeue","PASS","/usr/bin/squeue",FALSE
+"bin_scancel","PASS","/usr/bin/scancel",FALSE
+"bin_sinfo","PASS","/usr/bin/sinfo",FALSE
+"input_dataset","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-02 01:10:46.864742",TRUE
+"input_md5","PASS","0dbe1598934f8f0e8ad37aab7530908a (cache)",TRUE
+"h5ad_structure","PASS","top-level objects readable",TRUE
+"output_writable","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A",TRUE
+"tmpdir_writable","PASS","/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46",TRUE
+"v1_isolation","PASS","output isolated from V1 roots",FALSE
+"disk_df","PASS","Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  287T  86% /scratchdata1",FALSE
+"quota","WARNING","quota not parsed (inspect site tools manually)",FALSE
+"scheduler_bins","PASS","sbatch/squeue/scancel/sinfo",TRUE
+"scheduler_account","PASS","saigencir003",FALSE
+"squeue_probe","PASS","0 lines",FALSE
+"sinfo_smoke","PASS","batch || sacgf || dm",TRUE
+"master_worker_env","NOT_TESTED","live master/worker/CmdStan/crew smoke requires authorised Slurm jobs (see docs/deployment.md)",FALSE
+"crew_listen_host","PASS","helper present",FALSE
+"git_install","PASS","git version 2.56.1",TRUE
+"github_ssh_auth","PASS","SSH auth ok (credentials not printed)",TRUE
+"pipeline_read","PASS","3d5c98c838531e4c0f65e2fe9dd10147d3c2d0e2	HEAD",TRUE
+"registry_read","PASS","4d0163f2459e30d3edb4ed10c4723288679231da	HEAD",TRUE
+"registry_write","PASS","commit+push to campaigns/test/env_write_probes.txt",TRUE

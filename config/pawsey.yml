@@ -1,16 +1,30 @@
 # Setonix / Pawsey — TEMPLATE (not runtime-validated).
 # Fill placeholders before use. Controller defaults live in dynamic_tar_script.R;
 # omit controllers: unless a value must differ from those defaults.
+# Shared registry: config/registry.yml. Shared input identity: config/input_dataset.yml.
 
 site: pawsey
+scheduler: slurm
 pipeline_root: <PLACEHOLDER_PIPELINE_ROOT>
+
+environment:
+  type: <PLACEHOLDER_ENV_TYPE>          # conda | module | container
+  name: <PLACEHOLDER_ENV_NAME>          # must satisfy docs/environment/requirements.md
+  activation: <PLACEHOLDER_R_ACTIVATION>
+  inheritance: export_all
+  renviron: <PLACEHOLDER_RENVIRON>
+  r_libs: <PLACEHOLDER_R_LIBS>
+  cmdstan: <PLACEHOLDER_CMDSTAN>
 
 input:
   h5ad: <PLACEHOLDER_INPUT_H5AD_V2>
+  dataset_manifest: config/input_dataset.yml
 
 output:
   root: <PLACEHOLDER_OUTPUT_ROOT_V2A>
   version_prefix: V2A
+
+tmpdir: <PLACEHOLDER_TMPDIR>
 
 manifest: config/cell_type_manifest.csv
 
@@ -21,7 +35,13 @@ registry:
   output_root: <PLACEHOLDER_DUMMY_OUTPUT_ROOT>
   compute_slurm: scripts/phase3b_dummy_compute.slurm
 
+verification:
+  result_path: <PLACEHOLDER_VERIFICATION_JSON>
+  checksum_cache: <PLACEHOLDER_CHECKSUM_CACHE>
+
 slurm:
+  account: <PLACEHOLDER_SLURM_ACCOUNT>
+  partition: <PLACEHOLDER_PARTITION>
   script_lines: |
     #SBATCH --account=<PLACEHOLDER_SLURM_ACCOUNT>
     #SBATCH --partition=<PLACEHOLDER_PARTITION>
@@ -42,3 +62,4 @@ watchdog:
 notes:
   - Template only. Require R >= 4.6 for current brmDE (do not reuse R_443).
   - Crew host uses package default on Pawsey (no Phoenix InfiniBand selection).
+  - Do not invent module names; discover on Setonix before filling placeholders.

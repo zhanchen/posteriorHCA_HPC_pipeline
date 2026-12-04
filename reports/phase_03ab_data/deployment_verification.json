@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "site": "phoenix",
+  "role": "control",
+  "mode": "full",
+  "overall_status": "PASS",
+  "timestamp": "2026-12-04T11:03:18+1030",
+  "host": "p2-log-2",
+  "pipeline_root": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS",
+  "pipeline_commit": "95ae684418eb7bf681efe954155be84ff6769729",
+  "config_path": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/config/phoenix.yml",
+  "config_fingerprint": "a060c93fb3f8d8782b9c03840b1b65564748558697f136b3a20d2a0e58070a49",
+  "dataset": {
+    "path": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad",
+    "id": "hca2024_2025_pseudobulk_se_v2",
+    "version": "v2",
+    "expected_md5": "0dbe1598934f8f0e8ad37aab7530908a"
+  },
+  "environment": {
+    "type": "conda",
+    "name": "R46_brmDE",
+    "activation": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh",
+    "inheritance": "export_all",
+    "renviron": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/Renviron.R46_phoenix",
+    "r_libs": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE",
+    "cmdstan": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0"
+  },
+  "software_versions": {
+    "R": "4.6.2",
+    "brms": "2.24.0",
+    "cmdstanr": "0.9.0",
+    "brmDE": "0.1.3",
+    "CmdStan": "2.40.0"
+  },
+  "registry": {
+    "url": "git@github.com:zhanchen/posteriorHCA_registry.git",
+    "branch": "main",
+    "campaign": "test"
+  },
+  "checks": [
+    {
+      "check": "control_node",
+      "status": "PASS",
+      "detail": "login/workflow host p2-log-2",
+      "mandatory": true
+    },
+    {
+      "check": "site_yaml",
+      "status": "PASS",
+      "detail": "site=phoenix scheduler=slurm",
+      "mandatory": true
+    },
+    {
+      "check": "environment_identity",
+      "status": "PASS",
+      "detail": "active=R46_brmDE",
+      "mandatory": true
+    },
+    {
+      "check": "activation_script",
+      "status": "PASS",
+      "detail": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/scripts/env/activate_R46_phoenix.sh",
+      "mandatory": true
+    },
+    {
+      "check": "registry_config",
+      "status": "PASS",
+      "detail": "url=git@github.com:zhanchen/posteriorHCA_registry.git branch=main campaign=test",
+      "mandatory": true
+    },
+    {
+      "check": "input_manifest",
+      "status": "PASS",
+      "detail": "id=hca2024_2025_pseudobulk_se_v2 version=v2",
+      "mandatory": true
+    },
+    {
+      "check": "pipeline_commit",
+      "status": "PASS",
+      "detail": "95ae684418eb7bf681efe954155be84ff6769729",
+      "mandatory": true
+    },
+    {
+      "check": "R_version",
+      "status": "PASS",
+      "detail": "4.6.2",
+      "mandatory": true
+    },
+    {
+      "check": "r_lib_isolation",
+      "status": "PASS",
+      "detail": "/scratchdata1/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE | /home/a1237163/miniconda3/envs/R46_brmDE/lib/R/library",
+      "mandatory": true
+    },
+    {
+      "check": "pkg_brms",
+      "status": "PASS",
+      "detail": "installed=2.24.0 expected=2.24.0",
+      "mandatory": true
+    },
+    {
+      "check": "pkg_cmdstanr",
+      "status": "PASS",
+      "detail": "installed=0.9.0 expected=0.9.0",
+      "mandatory": true
+    },
+    {
+      "check": "pkg_brmDE",
+      "status": "PASS",
+      "detail": "installed=0.1.3 expected=0.1.3 sha= 492fc89c7c13f15e6cd02ac54a3377d0eded327b",
+      "mandatory": true
+    },
+    {
+      "check": "brmDE_exports",
+      "status": "PASS",
+      "detail": "estimate_gene, hypothesis_gene, adjust_gene, estimate_dispersion_prior",
+      "mandatory": true
+    },
+    {
+      "check": "version_pin_drift",
+      "status": "PASS",
+      "detail": "package_versions.csv",
+      "mandatory": true
+    },
+    {
+      "check": "cmdstan",
+      "status": "PASS",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0 2.40.0",
+      "mandatory": true
+    },
+    {
+      "check": "compiler",
+      "status": "PASS",
+      "detail": "CXX= /home/a1237163/miniconda3/envs/R46_brmDE/bin/x86_64-conda-linux-gnu-c++ g++= /home/a1237163/miniconda3/envs/R46_brmDE/bin/g++",
+      "mandatory": false
+    },
+    {
+      "check": "bin_Rscript",
+      "status": "PASS",
+      "detail": "/home/a1237163/miniconda3/envs/R46_brmDE/bin/Rscript",
+      "mandatory": false
+    },
+    {
+      "check": "bin_git",
+      "status": "PASS",
+      "detail": "/home/a1237163/miniconda3/envs/R46_brmDE/bin/git",
+      "mandatory": false
+    },
+    {
+      "check": "bin_sbatch",
+      "status": "PASS",
+      "detail": "/usr/bin/sbatch",
+      "mandatory": false
+    },
+    {
+      "check": "bin_squeue",
+      "status": "PASS",
+      "detail": "/usr/bin/squeue",
+      "mandatory": false
+    },
+    {
+      "check": "bin_scancel",
+      "status": "PASS",
+      "detail": "/usr/bin/scancel",
+      "mandatory": false
+    },
+    {
+      "check": "bin_sinfo",
+      "status": "PASS",
+      "detail": "/usr/bin/sinfo",
+      "mandatory": false
+    },
+    {
+      "check": "input_dataset",
+      "status": "PASS",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad size=14703236073 mtime=2026-12-02 01:10:46.864742",
+      "mandatory": true
+    },
+    {
+      "check": "input_md5",
+      "status": "PASS",
+      "detail": "0dbe1598934f8f0e8ad37aab7530908a (cache)",
+      "mandatory": true
+    },
+    {
+      "check": "h5ad_structure",
+      "status": "PASS",
+      "detail": "top-level objects readable",
+      "mandatory": true
+    },
+    {
+      "check": "output_writable",
+      "status": "PASS",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A",
+      "mandatory": true
+    },
+    {
+      "check": "tmpdir_writable",
+      "status": "PASS",
+      "detail": "/hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46",
+      "mandatory": true
+    },
+    {
+      "check": "v1_isolation",
+      "status": "PASS",
+      "detail": "output isolated from V1 roots",
+      "mandatory": false
+    },
+    {
+      "check": "disk_df",
+      "status": "PASS",
+      "detail": "Filesystem      Size  Used Avail Use% Mounted on | gpfs-2-1        1.9P  1.7P  287T  86% /scratchdata1",
+      "mandatory": false
+    },
+    {
+      "check": "quota",
+      "status": "WARNING",
+      "detail": "quota not parsed (inspect site tools manually)",
+      "mandatory": false
+    },
+    {
+      "check": "scheduler_bins",
+      "status": "PASS",
+      "detail": "sbatch/squeue/scancel/sinfo",
+      "mandatory": true
+    },
+    {
+      "check": "scheduler_account",
+      "status": "PASS",
+      "detail": "saigencir003",
+      "mandatory": false
+    },
+    {
+      "check": "squeue_probe",
+      "status": "PASS",
+      "detail": "0 lines",
+      "mandatory": false
+    },
+    {
+      "check": "sinfo_smoke",
+      "status": "PASS",
+      "detail": "batch || sacgf || dm",
+      "mandatory": true
+    },
+    {
+      "check": "master_worker_env",
+      "status": "NOT_TESTED",
+      "detail": "live master/worker/CmdStan/crew smoke requires authorised Slurm jobs (see docs/deployment.md)",
+      "mandatory": false
+    },
+    {
+      "check": "crew_listen_host",
+      "status": "PASS",
+      "detail": "helper present",
+      "mandatory": false
+    },
+    {
+      "check": "git_install",
+      "status": "PASS",
+      "detail": "git version 2.56.1",
+      "mandatory": true
+    },
+    {
+      "check": "github_ssh_auth",
+      "status": "PASS",
+      "detail": "SSH auth ok (credentials not printed)",
+      "mandatory": true
+    },
+    {
+      "check": "pipeline_read",
+      "status": "PASS",
+      "detail": "3d5c98c838531e4c0f65e2fe9dd10147d3c2d0e2\tHEAD",
+      "mandatory": true
+    },
+    {
+      "check": "registry_read",
+      "status": "PASS",
+      "detail": "4d0163f2459e30d3edb4ed10c4723288679231da\tHEAD",
+      "mandatory": true
+    },
+    {
+      "check": "registry_write",
+      "status": "PASS",
+      "detail": "commit+push to campaigns/test/env_write_probes.txt",
+      "mandatory": true
+    }
+  ]
+}

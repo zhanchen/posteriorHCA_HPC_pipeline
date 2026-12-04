@@ -1,16 +1,33 @@
 # Phoenix production campaign — HPC / campaign settings only.
 # Production controller resource defaults are defined once in dynamic_tar_script.R.
+# Shared registry: config/registry.yml. Shared input identity: config/input_dataset.yml.
 # No controllers: section — all values use R defaults.
 
 site: phoenix
+scheduler: slurm
 pipeline_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS
+
+environment:
+  type: conda
+  name: R46_brmDE
+  activation: scripts/env/activate_R46_phoenix.sh
+  # Workers inherit via Slurm --export=ALL after activation in script_lines;
+  # masters/workers may also source activation explicitly when required.
+  inheritance: export_all
+  renviron: scripts/env/Renviron.R46_phoenix
+  r_libs: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/RLibs_R46_brmDE
+  cmdstan: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/cmdstan-2.40.0
+  conda_prefix: null  # resolved by activation (~/miniconda3/envs/R46_brmDE)
 
 input:
   h5ad: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/HCA_2024_2025/hca2024_2025_pseudobulk_se_v2.h5ad
+  dataset_manifest: config/input_dataset.yml
 
 output:
   root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/NEW_CELL_TYPE_V2A
   version_prefix: V2A
+
+tmpdir: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/tmp_r46
 
 manifest: config/cell_type_manifest.csv
 
@@ -23,10 +40,17 @@ registry:
   output_root: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/phase3b_dummy
   compute_slurm: scripts/phase3b_dummy_compute.slurm
 
+# Deployment verification artefact (written by check_environment.R --full).
+verification:
+  result_path: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/deployment_verification.json
+  checksum_cache: /hpcfs/groups/phoenix-hpc-mangiola_laboratory/chen/HPC_posterior/TAR_SCRIPTS/.tmp/input_checksum_cache.json
+
 # Complete Slurm script block passed to crew_options_slurm(script_lines=).
 # All #SBATCH directives must precede shell commands.
 # Note: production does not pin -p icelake; partition behaviour is a runtime validation item.
 slurm:
+  account: saigencir003
+  partition: null
   script_lines: |
     #SBATCH -A saigencir003
     #SBATCH --export=ALL
@@ -46,3 +70,4 @@ watchdog:
 notes:
   - Campaign V2A is isolated from NEW_CELL_TYPE, Nectar/V1, and NEW_CELL_TYPE_V2.
   - Statistical formula, priors, MCMC, and controller defaults are in dynamic_tar_script.R.
+  - Single runtime env: R46_brmDE via activate_R46_phoenix.sh (not use_R_env).
